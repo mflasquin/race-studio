@@ -29,6 +29,7 @@ function projectView(p: OpenProject) {
     project: p.project,
     clips: p.clips,
     warnings: p.warnings,
+    music: p.music,
     activity: a && {
       sport: a.sport,
       startMs: a.startMs,
@@ -78,7 +79,7 @@ app.get('/api/activity', async () => {
 
 app.get('/api/proxies', async () => {
   requireProject();
-  return { states: proxies?.status() ?? {} };
+  return proxies?.status() ?? { states: {}, thumbs: {} };
 });
 
 /** Image de contrôle en pleine qualité : rush original + widgets dessinés par le serveur. */
@@ -88,6 +89,14 @@ app.get<{ Querystring: { clip?: string; t?: string; format?: string; size?: stri
   if (!clip || !isFormatId(format)) throw Object.assign(new Error('Paramètres manquants.'), { statusCode: 400 });
   const png = await renderCheckFrame(p, clip, Math.max(0, Number(t) || 0), format, Math.min(2160, Math.max(240, Number(size) || 1080)));
   return reply.type('image/png').header('cache-control', 'no-store').send(png);
+});
+
+app.get<{ Params: { id: string; n: string } }>('/media/thumb/:id/:n', async (req, reply) => {
+  requireProject();
+  const { id, n } = req.params;
+  const index = Number(n);
+  if (!proxies?.hasThumbs(id) || !Number.isInteger(index) || index < 1) return reply.code(404).send({ error: 'Vignette absente.' });
+  return reply.header('cache-control', 'max-age=3600').sendFile(`${String(index).padStart(5, '0')}.jpg`, proxies.thumbDir(id));
 });
 
 app.get<{ Params: { id: string } }>('/media/proxy/:id', async (req, reply) => {

@@ -14,6 +14,7 @@ export interface ProjectView {
   clips: ClipInfo[];
   warnings: string[];
   activity?: ActivitySummary;
+  music?: { file: string; duration: number };
 }
 
 async function call<T>(method: string, url: string, body?: unknown): Promise<T> {
@@ -33,6 +34,8 @@ export const api = {
   open: (folder: string) => call<ProjectView>('POST', '/api/project/open', { folder }),
   save: (project: Project) => call<{ project: Project }>('PUT', '/api/project', project),
   activity: () => call<Activity>('GET', '/api/activity'),
-  proxies: () => call<{ states: Record<string, ProxyState> }>('GET', '/api/proxies'),
+  proxies: () =>
+    call<{ states: Record<string, ProxyState>; thumbs: Record<string, { interval: number; count: number }> }>('GET', '/api/proxies'),
+  thumbUrl: (id: string, n: number) => `/media/thumb/${encodeURIComponent(id)}/${n}`,
   proxyUrl: (id: string) => `/media/proxy/${encodeURIComponent(id)}`,
 };

@@ -10,12 +10,14 @@ import {
   PROJECT_FILE_NAME,
   WORK_DIR_NAME,
   buildTrack,
+  normalizeSegments,
+  sortChronological,
   type Activity,
   type Track,
   type ClipInfo,
   type Project,
 } from '@race-studio/core';
-import { probeClip } from './ffmpeg.ts';
+import { probeClip, probeDuration } from './ffmpeg.ts';
 
 const VIDEO_EXT = /\.(mp4|mov|m4v|mkv|mts)$/i;
 const AUDIO_EXT = /\.(mp3|m4a|aac|wav|flac|ogg)$/i;
@@ -30,6 +32,8 @@ export interface OpenProject {
   activity?: Activity;
   /** Valeurs des widgets seconde par seconde, calculées une fois. */
   track?: Track;
+  /** Musique et sa durée (pour caler le montage). */
+  music?: { file: string; duration: number };
   warnings: string[];
 }
 
@@ -88,6 +92,16 @@ export async function openProject(folderInput: string): Promise<OpenProject> {
   // Ordre chronologique selon l'horloge de la caméra.
   clips.sort((a, b) => (a.creationMs ?? 0) - (b.creationMs ?? 0) || a.file.localeCompare(b.file));
   project.clips = clips.map(({ id, file }) => ({ id, file }));
+  project.segments = cleanSegments(project, clips);
+
+  let music: OpenProject['music'];
+  if (project.music) {
+    try {
+      music = { file: project.music, duration: await probeDuration(join(folder, project.music)) };
+    } catch (e) {
+      warnings.push(`${project.music} : ${(e as Error).message}`);
+    }
+  }
 
   let activity: Activity | undefined;
   if (project.fit) {
@@ -104,13 +118,28 @@ export async function openProject(folderInput: string): Promise<OpenProject> {
 
   await writeJson(projectPath, project);
   await rememberRecent(folder);
-  return { folder, project, clips, activity, track: activity && buildTrack(activity), warnings };
+  return { folder, project, clips, activity, track: activity && buildTrack(activity), music, warnings };
+}
+
+/** Extraits valides pour les rushs présents, triés si le verrou chronologique est mis. */
+function cleanSegments(project: Project, clips: ClipInfo[]): Project['segments'] {
+  const durations = Object.fromEntries(clips.map((c) => [c.id, c.duration]));
+  const segs = normalizeSegments(project.segments ?? [], durations);
+  return project.chronoLock === false ? segs : sortChronological(segs, clips.map((c) => c.id));
 }
 
 export async function saveProject(open: OpenProject, raw: unknown): Promise<Project> {
   const next = normalizeProject(raw, open.project.name);
   // Les rushs restent ceux du dossier : on ne garde que les réglages modifiables ici.
-  open.project = { ...open.project, name: next.name, sync: next.sync, layouts: next.layouts, previewFormat: next.previewFormat };
+  open.project = {
+    ...open.project,
+    name: next.name,
+    sync: next.sync,
+    layouts: next.layouts,
+    previewFormat: next.previewFormat,
+    chronoLock: next.chronoLock,
+  };
+  open.project.segments = cleanSegments({ ...open.project, segments: next.segments }, open.clips);
   await writeJson(join(open.folder, PROJECT_FILE_NAME), open.project);
   return open.project;
 }

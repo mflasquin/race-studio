@@ -1,32 +1,52 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  adjustToDuration,
   buildTrack,
   clipTimeToUtc,
   defaultLayout,
   FORMAT_IDS,
   FORMATS,
-  metricsAt,
-  resolveLayout,
-  WIDGET_LABELS,
-  type FormatId,
-  type WidgetBox,
   formatDuration,
   formatOffset,
+  metricsAt,
+  MIN_SEGMENT_S,
+  montageStarts,
+  newSegmentId,
   offsetFromMarker,
+  overlappingIds,
   recordAt,
+  resolveLayout,
+  sortChronological,
+  splitSegment,
+  totalDuration,
+  WIDGET_LABELS,
   type Activity,
-  type ClipInfo,
+  type FormatId,
   type Project,
   type ProxyState,
+  type Segment,
+  type WidgetBox,
 } from '@race-studio/core';
 import { api, type ProjectView } from './api.ts';
 import { Stage } from './Stage.tsx';
+import { Timeline, type ThumbInfo } from './Timeline.tsx';
+import { MontagePanel } from './MontagePanel.tsx';
 
 interface Props {
   view: ProjectView;
   onClose: () => void;
   onReload: () => Promise<void>;
 }
+
+type Tab = 'montage' | 'widgets' | 'calage' | 'infos';
+type Mode = 'rushes' | 'montage';
+
+const TABS: { id: Tab; label: string }[] = [
+  { id: 'montage', label: 'Montage' },
+  { id: 'widgets', label: 'Widgets' },
+  { id: 'calage', label: 'Calage' },
+  { id: 'infos', label: 'Infos' },
+];
 
 const timeFmt = new Intl.DateTimeFormat('fr-FR', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
 const utcTimeFmt = new Intl.DateTimeFormat('fr-FR', { hour: '2-digit', minute: '2-digit', second: '2-digit', timeZone: 'UTC' });
@@ -37,16 +57,23 @@ export function Editor({ view, onClose, onReload }: Props) {
   const [project, setProject] = useState<Project>(view.project);
   const [activity, setActivity] = useState<Activity>();
   const [proxies, setProxies] = useState<Record<string, ProxyState>>({});
+  const [thumbs, setThumbs] = useState<Record<string, ThumbInfo>>({});
   const [clipIndex, setClipIndex] = useState(0);
   const [time, setTime] = useState(0);
   const [playing, setPlaying] = useState(false);
   const [editing, setEditing] = useState(false);
+  const [tab, setTab] = useState<Tab>('montage');
+  const [mode, setMode] = useState<Mode>('rushes');
+  const [selectedId, setSelectedId] = useState<string>();
+  const [markIn, setMarkIn] = useState<number>();
+  const [notice, setNotice] = useState<string>();
   const videoRef = useRef<HTMLVideoElement>(null);
   const pendingSeek = useRef<number | undefined>(undefined);
   const wantPlay = useRef(false);
 
   const clip = clips[clipIndex];
   const offsetSec = project.sync.offsetSec;
+  const clipIds = useMemo(() => clips.map((c) => c.id), [clips]);
 
   // Position de chaque rush sur la frise (les rushs sont mis bout à bout).
   const starts = useMemo(() => {
@@ -58,31 +85,62 @@ export function Editor({ view, onClose, onReload }: Props) {
     });
   }, [clips]);
   const total = clips.reduce((s, c) => s + c.duration, 0);
+  const position = (starts[clipIndex] ?? 0) + time;
 
-  // Données de la montre.
+  // Données de la montre, et valeurs des widgets seconde par seconde (même calcul que l'export).
   useEffect(() => {
     if (view.activity) api.activity().then(setActivity).catch(() => undefined);
   }, [view.activity]);
-
-  // Valeurs des widgets seconde par seconde (même calcul que l'export).
   const track = useMemo(() => (activity ? buildTrack(activity) : undefined), [activity]);
 
-  // Mise en page des widgets pour le format choisi.
+  // --- Widgets ---
   const format: FormatId = project.previewFormat ?? 'landscape';
   const boxes = useMemo(() => resolveLayout(project.layouts, format), [project.layouts, format]);
   const setBoxes = (next: WidgetBox[]) => setProject((p) => ({ ...p, layouts: { ...p.layouts, [format]: next } }));
   const setFormat = (f: FormatId) => setProject((p) => ({ ...p, previewFormat: f }));
 
-  // Suivi des copies d'aperçu tant qu'elles ne sont pas toutes prêtes.
+  // --- Extraits ---
+  const segments = useMemo(() => project.segments ?? [], [project.segments]);
+  const chronoLock = project.chronoLock !== false;
+  const overlapping = useMemo(() => overlappingIds(segments), [segments]);
+  const history = useRef<Segment[][]>([]);
+  const dragRecorded = useRef(false);
+
+  const setSegments = useCallback(
+    (next: Segment[], opts: { record?: boolean; sort?: boolean } = {}) => {
+      if (opts.record !== false) history.current = [...history.current.slice(-49), segments];
+      const list = chronoLock && opts.sort !== false ? sortChronological(next, clipIds) : next;
+      setProject((p) => ({ ...p, segments: list }));
+    },
+    [chronoLock, clipIds, segments],
+  );
+
+  function undo() {
+    const prev = history.current.pop();
+    if (!prev) return flash('Rien à annuler.');
+    setProject((p) => ({ ...p, segments: prev }));
+  }
+
+  function flash(msg: string) {
+    setNotice(msg);
+  }
+  useEffect(() => {
+    if (!notice) return;
+    const t = setTimeout(() => setNotice(undefined), 3500);
+    return () => clearTimeout(t);
+  }, [notice]);
+
+  // Suivi des copies d'aperçu et des vignettes tant qu'elles ne sont pas toutes prêtes.
   useEffect(() => {
     let stop = false;
     let timer: ReturnType<typeof setTimeout>;
     const poll = async () => {
       try {
-        const { states } = await api.proxies();
+        const r = await api.proxies();
         if (stop) return;
-        setProxies(states);
-        const pending = Object.values(states).some((s) => s.status === 'queued' || s.status === 'running');
+        setProxies(r.states);
+        setThumbs(r.thumbs);
+        const pending = Object.entries(r.states).some(([id, s]) => s.status === 'queued' || s.status === 'running' || (s.status === 'ready' && !r.thumbs[id]));
         if (pending) timer = setTimeout(poll, 1000);
       } catch {
         if (!stop) timer = setTimeout(poll, 3000);
@@ -95,26 +153,37 @@ export function Editor({ view, onClose, onReload }: Props) {
     };
   }, []);
 
-  // Enregistrement du projet (calage), un peu après la dernière modification.
+  // Enregistrement du projet, un peu après la dernière modification.
   const firstSave = useRef(true);
   useEffect(() => {
     if (firstSave.current) {
       firstSave.current = false;
       return;
     }
-    const t = setTimeout(() => void api.save(project).catch(() => undefined), 400);
+    const t = setTimeout(() => void api.save(project).catch(() => flash("L'enregistrement a échoué.")), 400);
     return () => clearTimeout(t);
   }, [project]);
 
   const ready = clip ? proxies[clip.id]?.status === 'ready' : false;
 
+  // --- Lecture ---
   const goTo = useCallback(
-    (index: number, at: number, play = wantPlay.current) => {
+    (index: number, at: number, playArg?: boolean) => {
       const i = Math.max(0, Math.min(clips.length - 1, index));
+      // Sans consigne, on garde l'état actuel : la lecture continue si elle tournait, sinon on reste en pause.
+      const v = videoRef.current;
+      const play = playArg ?? (pendingSeek.current !== undefined ? wantPlay.current : !!v && !v.paused);
       wantPlay.current = play;
+      // Rush encore en chargement : on retient juste la position voulue (sinon elle serait écrasée).
+      if (i === clipIndex && pendingSeek.current !== undefined) {
+        pendingSeek.current = at;
+        setTime(at);
+        return;
+      }
       if (i === clipIndex && videoRef.current && ready) {
         videoRef.current.currentTime = at;
         setTime(at);
+        if (play && videoRef.current.paused) void videoRef.current.play();
         return;
       }
       pendingSeek.current = at;
@@ -124,7 +193,7 @@ export function Editor({ view, onClose, onReload }: Props) {
     [clipIndex, clips.length, ready],
   );
 
-  const seekGlobal = useCallback(
+  const seekPosition = useCallback(
     (t: number) => {
       const g = Math.max(0, Math.min(total - 0.01, t));
       let i = starts.findLastIndex((s) => s <= g);
@@ -134,30 +203,55 @@ export function Editor({ view, onClose, onReload }: Props) {
     [goTo, starts, total],
   );
 
+  // Mode montage : on ne lit que les extraits, à la suite.
+  const montageIdx = useRef(-1);
+  const segmentAtPlayhead = segments.findIndex((s) => s.clip === clip?.id && time >= s.start - 0.02 && time < s.end - 0.02);
+
+  const playSegment = useCallback(
+    (idx: number) => {
+      const s = segments[idx];
+      if (!s) return;
+      montageIdx.current = idx;
+      goTo(clipIds.indexOf(s.clip), s.start, true);
+    },
+    [clipIds, goTo, segments],
+  );
+
   const togglePlay = useCallback(() => {
     const v = videoRef.current;
     if (!v || !ready) return;
-    if (v.paused) void v.play();
-    else v.pause();
-  }, [ready]);
-
-  // Raccourcis : espace = lecture/pause, flèches = ±5 s (Maj : ±1 s).
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.target instanceof HTMLInputElement) return;
-      const global = (starts[clipIndex] ?? 0) + time;
-      if (e.code === 'Space') {
-        e.preventDefault();
-        togglePlay();
-      } else if (e.code === 'ArrowLeft' || e.code === 'ArrowRight') {
-        e.preventDefault();
-        const step = (e.shiftKey ? 1 : 5) * (e.code === 'ArrowLeft' ? -1 : 1);
-        seekGlobal(global + step);
+    if (!v.paused) return v.pause();
+    if (mode === 'montage') {
+      if (segments.length === 0) return flash("Pas encore d'extrait : marque-en avec I et O.");
+      if (segmentAtPlayhead >= 0) montageIdx.current = segmentAtPlayhead;
+      else {
+        // Prochain extrait après la tête de lecture, sinon le premier.
+        const next = segments.findIndex((s) => (starts[clipIds.indexOf(s.clip)] ?? 0) + s.start >= position);
+        return playSegment(next >= 0 ? next : 0);
       }
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [clipIndex, seekGlobal, starts, time, togglePlay]);
+    }
+    void v.play();
+  }, [clipIds, mode, playSegment, position, ready, segmentAtPlayhead, segments, starts]);
+
+  // Refs pour la boucle d'affichage (elle tourne en dehors du rendu React).
+  const live = useRef({ mode, segments, clipId: clip?.id, playSegment });
+  live.current = { mode, segments, clipId: clip?.id, playSegment };
+
+  /** En mode montage : passe à l'extrait suivant, ou s'arrête après le dernier. */
+  const advanceIfNeeded = useCallback((ended = false) => {
+    const { mode: m, segments: segs, clipId, playSegment: play } = live.current;
+    const v = videoRef.current;
+    if (m !== 'montage' || !v) return false;
+    const s = segs[montageIdx.current];
+    if (!s || s.clip !== clipId) return false;
+    if (!ended && v.currentTime < s.end - 0.03) return false;
+    if (montageIdx.current + 1 < segs.length) play(montageIdx.current + 1);
+    else {
+      v.pause();
+      montageIdx.current = -1;
+    }
+    return true;
+  }, []);
 
   // Affichage fluide du temps pendant la lecture.
   useEffect(() => {
@@ -165,11 +259,12 @@ export function Editor({ view, onClose, onReload }: Props) {
     let raf = 0;
     const tick = () => {
       if (videoRef.current) setTime(videoRef.current.currentTime);
+      advanceIfNeeded();
       raf = requestAnimationFrame(tick);
     };
     raf = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(raf);
-  }, [playing]);
+  }, [playing, advanceIfNeeded]);
 
   function onLoaded() {
     const v = videoRef.current;
@@ -182,9 +277,116 @@ export function Editor({ view, onClose, onReload }: Props) {
   }
 
   function onEnded() {
-    if (clipIndex < clips.length - 1) goTo(clipIndex + 1, 0, true);
+    if (advanceIfNeeded(true)) return;
+    if (mode === 'rushes' && clipIndex < clips.length - 1) goTo(clipIndex + 1, 0, true);
     else setPlaying(false);
   }
+
+  function switchMode(m: Mode) {
+    setMode(m);
+    montageIdx.current = -1;
+    flash(m === 'montage' ? 'Lecture du montage : seuls les extraits sont lus, à la suite.' : 'Lecture des rushs en entier.');
+  }
+
+  // --- Découpe ---
+  function markInHere() {
+    setMarkIn(position);
+    flash(`Début marqué à ${formatDuration(time)} dans ${shortName(clip?.file)}. Place-toi à la fin et appuie sur O.`);
+  }
+
+  function markOutHere() {
+    if (markIn === undefined) return flash("Appuie d'abord sur I au début du moment voulu.");
+    const ci = Math.max(0, starts.findLastIndex((s) => s <= markIn + 1e-6));
+    if (ci !== clipIndex) return flash('Le début et la fin doivent être dans le même rush.');
+    let start = markIn - starts[ci]!;
+    let end = time;
+    if (end < start) [start, end] = [end, start];
+    if (end - start < MIN_SEGMENT_S) return flash('Extrait trop court.');
+    const s: Segment = { id: newSegmentId(), clip: clips[ci]!.id, start: round2(start), end: round2(end) };
+    setSegments([...segments, s]);
+    setSelectedId(s.id);
+    setMarkIn(undefined);
+    flash(`Extrait ajouté : ${formatDuration(end - start)}.`);
+  }
+
+  function cutHere() {
+    const target =
+      segments.find((s) => s.id === selectedId && s.clip === clip?.id && time > s.start && time < s.end) ?? segments[segmentAtPlayhead];
+    if (!target) return flash('Place la tête de lecture dans un extrait pour le couper.');
+    const next = splitSegment(segments, target.id, round2(time));
+    if (!next) return flash('Trop près du bord de l’extrait pour couper.');
+    setSegments(next);
+    flash('Extrait coupé en deux.');
+  }
+
+  function deleteSelected() {
+    if (!selectedId) return;
+    setSegments(segments.filter((s) => s.id !== selectedId));
+    setSelectedId(undefined);
+  }
+
+  function selectSegment(id: string) {
+    setSelectedId(id);
+    const i = segments.findIndex((s) => s.id === id);
+    const s = segments[i];
+    if (!s) return;
+    montageIdx.current = i;
+    goTo(clipIds.indexOf(s.clip), s.start, false);
+  }
+
+  function onSegmentDrag(s: Segment, done: boolean) {
+    if (!dragRecorded.current) {
+      history.current = [...history.current.slice(-49), segments];
+      dragRecorded.current = true;
+    }
+    const next = segments.map((x) => (x.id === s.id ? s : x));
+    if (done) {
+      dragRecorded.current = false;
+      setSegments(next, { record: false });
+    } else setProject((p) => ({ ...p, segments: next }));
+  }
+
+  function adjust(): string | undefined {
+    if (!view.music) return 'Pas de musique.';
+    const r = adjustToDuration(segments, view.music.duration, Object.fromEntries(clips.map((c) => [c.id, c.duration])));
+    if (!r.ok) return r.reason;
+    setSegments(r.segments);
+    return `Bouche-trou ${r.delta >= 0 ? 'allongé' : 'raccourci'} de ${Math.abs(r.delta).toFixed(1)} s : le montage tombe pile sur la musique.`;
+  }
+
+  // Raccourcis clavier.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const el = e.target as HTMLElement;
+      if ((el instanceof HTMLInputElement && el.type !== 'checkbox') || el instanceof HTMLTextAreaElement) return;
+      const mod = e.metaKey || e.ctrlKey;
+      if (e.code === 'Space') {
+        e.preventDefault();
+        togglePlay();
+      } else if (e.code === 'ArrowLeft' || e.code === 'ArrowRight') {
+        e.preventDefault();
+        const step = (e.shiftKey ? 1 : 5) * (e.code === 'ArrowLeft' ? -1 : 1);
+        seekPosition(position + step);
+      } else if (mod && e.code === 'KeyZ') {
+        e.preventDefault();
+        undo();
+      } else if (mod) {
+        return;
+      } else if (e.code === 'KeyI') markInHere();
+      else if (e.code === 'KeyO') markOutHere();
+      else if (e.code === 'KeyS') cutHere();
+      else if (e.code === 'KeyM') switchMode(mode === 'montage' ? 'rushes' : 'montage');
+      else if (e.code === 'Delete' || e.code === 'Backspace') {
+        e.preventDefault();
+        deleteSelected();
+      } else if (e.code === 'Escape') {
+        setMarkIn(undefined);
+        setSelectedId(undefined);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  });
 
   // --- Calage ---
   const setOffset = (offset: number, marker?: Project['sync']['marker']) =>
@@ -208,7 +410,6 @@ export function Editor({ view, onClose, onReload }: Props) {
   const realMs = clip?.creationMs !== undefined ? clipTimeToUtc(clip.creationMs, time, offsetSec) : undefined;
   const rec = activity && realMs !== undefined ? recordAt(activity, realMs) : undefined;
   const sinceStart = view.activity && realMs !== undefined ? (realMs - view.activity.startMs) / 1000 : undefined;
-
   // Pendant le placement, on montre les widgets même avant le départ.
   const metrics = track && realMs !== undefined ? metricsAt(track, realMs, editing) : undefined;
 
@@ -218,9 +419,12 @@ export function Editor({ view, onClose, onReload }: Props) {
     window.open(`/api/check-frame.png?${q}`, '_blank');
   }
 
-  const global = (starts[clipIndex] ?? 0) + time;
   const proxyState = clip ? proxies[clip.id] : undefined;
   const readyCount = Object.values(proxies).filter((s) => s.status === 'ready').length;
+  const montageTotal = totalDuration(segments);
+  const mStarts = montageStarts(segments);
+  const curSeg = segments[segmentAtPlayhead];
+  const montageTime = curSeg ? mStarts[segmentAtPlayhead]! + (time - curSeg.start) : undefined;
 
   return (
     <div className="editor">
@@ -272,179 +476,245 @@ export function Editor({ view, onClose, onReload }: Props) {
           <button onClick={togglePlay} disabled={!ready} className="play">
             {playing ? 'Pause' : 'Lecture'}
           </button>
+          <div className="segmented" title="M pour basculer">
+            <button className={mode === 'rushes' ? 'selected' : ''} onClick={() => switchMode('rushes')}>
+              Rushs
+            </button>
+            <button className={mode === 'montage' ? 'selected' : ''} onClick={() => switchMode('montage')}>
+              Montage
+            </button>
+          </div>
           <span className="timecode">
-            {formatDuration(global)} / {formatDuration(total)}
+            {mode === 'montage'
+              ? `${montageTime !== undefined ? formatDuration(montageTime) : '–:––'} / ${formatDuration(montageTotal)}`
+              : `${formatDuration(position)} / ${formatDuration(total)}`}
           </span>
-          <span className="muted">
-            {clip?.file} · {formatDuration(time)}
+          <span className="muted small">
+            {shortName(clip?.file)} · {formatDuration(time)}
           </span>
+          <span className="spacer" />
+          <button onClick={markInHere} title="Début de l'extrait (I)">
+            [ Début <kbd>I</kbd>
+          </button>
+          <button onClick={markOutHere} title="Fin de l'extrait (O)" disabled={markIn === undefined}>
+            Fin <kbd>O</kbd> ]
+          </button>
+          <button onClick={cutHere} title="Couper l'extrait en deux ici (S)">
+            ✂ Couper <kbd>S</kbd>
+          </button>
         </div>
+        {notice && <div className="notice">{notice}</div>}
 
-        <Strip
+        <Timeline
           clips={clips}
           starts={starts}
           total={total}
-          global={global}
-          proxies={proxies}
-          activity={view.activity}
+          position={position}
+          playing={playing}
+          thumbs={thumbs}
+          track={track}
           offsetSec={offsetSec}
-          marker={project.sync.marker}
-          onSeek={seekGlobal}
+          segments={segments}
+          overlapping={overlapping}
+          selectedId={selectedId}
+          markIn={markIn}
+          onSeek={seekPosition}
+          onSelect={setSelectedId}
+          onSegmentChange={onSegmentDrag}
         />
       </section>
 
       <aside className="side">
-        <section className="panel">
-          <h2>Widgets</h2>
-          <div className="formats">
-            {FORMAT_IDS.map((f) => (
-              <button key={f} className={f === format ? 'selected' : ''} onClick={() => setFormat(f)}>
-                {FORMATS[f].label}
-              </button>
-            ))}
-          </div>
-          <p className="muted small">Chaque format a sa propre mise en page. L'aperçu recadre la vidéo au centre.</p>
-          <ul className="widget-list">
-            {boxes.map((b, i) => (
-              <li key={b.kind}>
-                <label>
-                  <input
-                    type="checkbox"
-                    checked={b.visible}
-                    onChange={(e) => setBoxes(boxes.map((x, j) => (j === i ? { ...x, visible: e.target.checked } : x)))}
-                  />
-                  {WIDGET_LABELS[b.kind]}
-                </label>
-              </li>
-            ))}
-          </ul>
-          <div className="row">
-            <button className={editing ? 'primary' : ''} onClick={() => setEditing((v) => !v)}>
-              {editing ? 'Terminer le placement' : 'Placer les widgets'}
+        <nav className="tabs">
+          {TABS.map((t) => (
+            <button key={t.id} className={t.id === tab ? 'selected' : ''} onClick={() => setTab(t.id)}>
+              {t.label}
+              {t.id === 'montage' && segments.length > 0 && <span className="count">{segments.length}</span>}
             </button>
-            <button onClick={() => setBoxes(defaultLayout(format))}>Par défaut</button>
-          </div>
-          {editing && (
-            <p className="muted small">Glisse un widget pour le déplacer, tire son coin en bas à droite pour le redimensionner (Maj : garder les proportions).</p>
-          )}
-          <button className="link small" onClick={openCheckFrame} disabled={!clip}>
-            Voir l'image d'export à cet instant
-          </button>
-        </section>
+          ))}
+        </nav>
 
-        <section className="panel">
-          <h2>À cet instant</h2>
-          <dl className="facts">
-            <dt>Horloge caméra</dt>
-            <dd>{camMs !== undefined ? utcTimeFmt.format(camMs) : '—'}</dd>
-            <dt>Heure réelle (montre)</dt>
-            <dd className="big">{realMs !== undefined ? timeFmt.format(realMs) : '—'}</dd>
-            <dt>Temps de course</dt>
-            <dd className="big">
-              {sinceStart === undefined
-                ? '—'
-                : sinceStart < 0
-                  ? `départ dans ${formatDuration(-sinceStart)}`
-                  : view.activity && realMs! > view.activity.endMs
-                    ? 'après l’arrivée'
-                    : formatDuration(sinceStart)}
-            </dd>
-            <dt>Distance</dt>
-            <dd>{rec?.dist !== undefined ? `${(rec.dist / 1000).toFixed(2)} km` : '—'}</dd>
-            <dt>Cardio</dt>
-            <dd>{rec?.hr !== undefined ? `${rec.hr} bpm` : '—'}</dd>
-            <dt>Altitude</dt>
-            <dd>{rec?.alt !== undefined ? `${Math.round(rec.alt)} m` : '—'}</dd>
-          </dl>
-        </section>
-
-        <section className="panel">
-          <h2>Calage caméra / montre</h2>
-          <p className="muted small">
-            Mets la vidéo pile sur le départ, puis clique sur « Le départ est ici ». Le décalage est calculé pour que cet instant tombe au
-            début de l'activité de la montre.
-          </p>
-          <button className="primary" onClick={markStart} disabled={!ready || !view.activity || !clip?.creationMs}>
-            Le départ est ici
-          </button>
-          <div className="offset">
-            <span>Décalage</span>
-            <input
-              type="number"
-              step="0.1"
-              value={offsetSec}
-              onChange={(e) => setOffset(Number(e.target.value) || 0)}
-            />
-            <span className="muted">s</span>
-          </div>
-          <div className="nudges">
-            {[-10, -1, -0.1, 0.1, 1, 10].map((d) => (
-              <button key={d} onClick={() => setOffset(offsetSec + d)}>
-                {d > 0 ? `+${d}` : d}
-              </button>
-            ))}
-          </div>
-          <p className="muted small">soit {formatOffset(offsetSec)} sur l'heure de la caméra</p>
-          {project.sync.marker && (
-            <p className="small">
-              Repère : {project.sync.marker.label} à {formatDuration(project.sync.marker.atSec)} dans{' '}
-              {clips.find((c) => c.id === project.sync.marker!.clipId)?.file ?? project.sync.marker.clipId}{' '}
-              <button className="link" onClick={goToMarker}>
-                y aller
-              </button>
-            </p>
-          )}
-        </section>
-
-        <section className="panel">
-          <h2>Montre</h2>
-          {view.activity ? (
-            <p className="small">
-              {project.fit}
-              <br />
-              {dateFmt.format(view.activity.startMs)}
-              <br />
-              {timeFmt.format(view.activity.startMs)} → {timeFmt.format(view.activity.endMs)} ·{' '}
-              {formatDuration((view.activity.endMs - view.activity.startMs) / 1000)} ·{' '}
-              {(view.activity.totalDistanceM / 1000).toFixed(2)} km
-            </p>
-          ) : (
-            <p className="small muted">Pas de .fit.</p>
-          )}
-        </section>
-
-        <section className="panel">
-          <h2>Rushs</h2>
-          <ul className="clips">
-            {clips.map((c, i) => (
-              <li key={c.id} className={i === clipIndex ? 'active' : ''}>
-                <button className="link" onClick={() => goTo(i, 0, false)}>
-                  {c.file}
-                </button>
-                <span className="muted small">
-                  {formatDuration(c.duration)} · {c.width}×{c.height} · {fpsLabel(c.fps)} i/s · {c.codec.toUpperCase()}
-                  {c.portrait && <span className="tag">portrait</span>}
-                </span>
-                <ProxyBadge state={proxies[c.id]} />
-              </li>
-            ))}
-          </ul>
-          {project.music && <p className="small">Musique : {project.music}</p>}
-        </section>
-
-        {view.warnings.length > 0 && (
+        {tab === 'montage' && (
           <section className="panel">
-            <h2>À noter</h2>
-            <ul className="small warnings">
-              {view.warnings.map((w) => (
-                <li key={w}>{w}</li>
+            <MontagePanel
+              segments={segments}
+              clips={clips}
+              music={view.music}
+              chronoLock={chronoLock}
+              selectedId={selectedId}
+              currentIndex={segmentAtPlayhead >= 0 ? segmentAtPlayhead : undefined}
+              overlapping={overlapping}
+              onSelect={selectSegment}
+              onChange={(next) => setSegments(next, { sort: false })}
+              onChronoLock={(v) => {
+                setProject((p) => ({ ...p, chronoLock: v, segments: v ? sortChronological(p.segments ?? [], clipIds) : p.segments }));
+              }}
+              onAdjust={adjust}
+            />
+          </section>
+        )}
+
+        {tab === 'widgets' && (
+          <section className="panel">
+            <div className="formats">
+              {FORMAT_IDS.map((f) => (
+                <button key={f} className={f === format ? 'selected' : ''} onClick={() => setFormat(f)}>
+                  {FORMATS[f].label}
+                </button>
+              ))}
+            </div>
+            <p className="muted small">Chaque format a sa propre mise en page. L'aperçu recadre la vidéo au centre.</p>
+            <ul className="widget-list">
+              {boxes.map((b, i) => (
+                <li key={b.kind}>
+                  <label>
+                    <input
+                      type="checkbox"
+                      checked={b.visible}
+                      onChange={(e) => setBoxes(boxes.map((x, j) => (j === i ? { ...x, visible: e.target.checked } : x)))}
+                    />
+                    {WIDGET_LABELS[b.kind]}
+                  </label>
+                </li>
               ))}
             </ul>
+            <div className="row">
+              <button className={editing ? 'primary' : ''} onClick={() => setEditing((v) => !v)}>
+                {editing ? 'Terminer le placement' : 'Placer les widgets'}
+              </button>
+              <button onClick={() => setBoxes(defaultLayout(format))}>Par défaut</button>
+            </div>
+            {editing && (
+              <p className="muted small">Glisse un widget pour le déplacer, tire son coin en bas à droite pour le redimensionner (Maj : garder les proportions).</p>
+            )}
+            <button className="link small" onClick={openCheckFrame} disabled={!clip}>
+              Voir l'image d'export à cet instant
+            </button>
           </section>
+        )}
+
+        {tab === 'calage' && (
+          <>
+            <section className="panel">
+              <h2>À cet instant</h2>
+              <dl className="facts">
+                <dt>Horloge caméra</dt>
+                <dd>{camMs !== undefined ? utcTimeFmt.format(camMs) : '—'}</dd>
+                <dt>Heure réelle (montre)</dt>
+                <dd className="big">{realMs !== undefined ? timeFmt.format(realMs) : '—'}</dd>
+                <dt>Temps de course</dt>
+                <dd className="big">
+                  {sinceStart === undefined
+                    ? '—'
+                    : sinceStart < 0
+                      ? `départ dans ${formatDuration(-sinceStart)}`
+                      : view.activity && realMs! > view.activity.endMs
+                        ? 'après l’arrivée'
+                        : formatDuration(sinceStart)}
+                </dd>
+                <dt>Distance</dt>
+                <dd>{rec?.dist !== undefined ? `${(rec.dist / 1000).toFixed(2)} km` : '—'}</dd>
+                <dt>Cardio</dt>
+                <dd>{rec?.hr !== undefined ? `${rec.hr} bpm` : '—'}</dd>
+                <dt>Altitude</dt>
+                <dd>{rec?.alt !== undefined ? `${Math.round(rec.alt)} m` : '—'}</dd>
+              </dl>
+            </section>
+            <section className="panel">
+              <h2>Calage caméra / montre</h2>
+              <p className="muted small">
+                Mets la vidéo pile sur le départ, puis clique sur « Le départ est ici ». Le décalage est calculé pour que cet instant tombe au
+                début de l'activité de la montre.
+              </p>
+              <button className="primary" onClick={markStart} disabled={!ready || !view.activity || !clip?.creationMs}>
+                Le départ est ici
+              </button>
+              <div className="offset">
+                <span>Décalage</span>
+                <input type="number" step="0.1" value={offsetSec} onChange={(e) => setOffset(Number(e.target.value) || 0)} />
+                <span className="muted">s</span>
+              </div>
+              <div className="nudges">
+                {[-10, -1, -0.1, 0.1, 1, 10].map((d) => (
+                  <button key={d} onClick={() => setOffset(offsetSec + d)}>
+                    {d > 0 ? `+${d}` : d}
+                  </button>
+                ))}
+              </div>
+              <p className="muted small">soit {formatOffset(offsetSec)} sur l'heure de la caméra</p>
+              {project.sync.marker && (
+                <p className="small">
+                  Repère : {project.sync.marker.label} à {formatDuration(project.sync.marker.atSec)} dans{' '}
+                  {shortName(clips.find((c) => c.id === project.sync.marker!.clipId)?.file) || project.sync.marker.clipId}{' '}
+                  <button className="link" onClick={goToMarker}>
+                    y aller
+                  </button>
+                </p>
+              )}
+            </section>
+          </>
+        )}
+
+        {tab === 'infos' && (
+          <>
+            <section className="panel">
+              <h2>Montre</h2>
+              {view.activity ? (
+                <p className="small">
+                  {project.fit}
+                  <br />
+                  {dateFmt.format(view.activity.startMs)}
+                  <br />
+                  {timeFmt.format(view.activity.startMs)} → {timeFmt.format(view.activity.endMs)} ·{' '}
+                  {formatDuration((view.activity.endMs - view.activity.startMs) / 1000)} · {(view.activity.totalDistanceM / 1000).toFixed(2)} km
+                </p>
+              ) : (
+                <p className="small muted">Pas de .fit.</p>
+              )}
+            </section>
+            <section className="panel">
+              <h2>Rushs</h2>
+              <ul className="clips">
+                {clips.map((c, i) => (
+                  <li key={c.id} className={i === clipIndex ? 'active' : ''}>
+                    <button className="link" onClick={() => goTo(i, 0, false)}>
+                      {c.file}
+                    </button>
+                    <span className="muted small">
+                      {formatDuration(c.duration)} · {c.width}×{c.height} · {fpsLabel(c.fps)} i/s · {c.codec.toUpperCase()}
+                      {c.portrait && <span className="tag">portrait</span>}
+                    </span>
+                    <ProxyBadge state={proxies[c.id]} />
+                  </li>
+                ))}
+              </ul>
+              {view.music && (
+                <p className="small">
+                  Musique : {view.music.file} ({formatDuration(view.music.duration)})
+                </p>
+              )}
+            </section>
+            {view.warnings.length > 0 && (
+              <section className="panel">
+                <h2>À noter</h2>
+                <ul className="small warnings">
+                  {view.warnings.map((w) => (
+                    <li key={w}>{w}</li>
+                  ))}
+                </ul>
+              </section>
+            )}
+          </>
         )}
       </aside>
     </div>
   );
+}
+
+const round2 = (v: number) => Math.round(v * 100) / 100;
+
+function shortName(file: string | undefined): string {
+  return (file ?? '').replace(/\.[^.]+$/, '').replace(/^DJI_\d+_/, '');
 }
 
 function fpsLabel(fps: string): string {
@@ -459,65 +729,3 @@ function ProxyBadge({ state }: { state?: ProxyState }) {
   return <span className="badge">aperçu en attente</span>;
 }
 
-interface StripProps {
-  clips: ClipInfo[];
-  starts: number[];
-  total: number;
-  global: number;
-  proxies: Record<string, ProxyState>;
-  activity?: { startMs: number; endMs: number };
-  offsetSec: number;
-  marker?: Project['sync']['marker'];
-  onSeek: (t: number) => void;
-}
-
-/** Frise des rushs mis bout à bout, avec en vert les moments couverts par la montre. */
-function Strip({ clips, starts, total, global, proxies, activity, offsetSec, marker, onSeek }: StripProps) {
-  const ref = useRef<HTMLDivElement>(null);
-  const pct = (t: number) => `${(t / (total || 1)) * 100}%`;
-
-  function seekFromEvent(e: PointerEvent) {
-    const r = ref.current!.getBoundingClientRect();
-    onSeek(((e.clientX - r.left) / r.width) * total);
-  }
-
-  return (
-    <div
-      className="strip"
-      ref={ref}
-      onPointerDown={(e) => {
-        (e.target as Element).setPointerCapture(e.pointerId);
-        seekFromEvent(e);
-      }}
-      onPointerMove={(e) => e.buttons === 1 && seekFromEvent(e)}
-    >
-      {clips.map((c, i) => {
-        const st = proxies[c.id];
-        let cover: [number, number] | undefined;
-        if (activity && c.creationMs !== undefined) {
-          const a = (activity.startMs - clipTimeToUtc(c.creationMs, 0, offsetSec)) / 1000;
-          const b = (activity.endMs - clipTimeToUtc(c.creationMs, 0, offsetSec)) / 1000;
-          const from = Math.max(0, a);
-          const to = Math.min(c.duration, b);
-          if (to > from) cover = [from, to];
-        }
-        return (
-          <div key={c.id} className="strip-clip" style={{ left: pct(starts[i]!), width: pct(c.duration) }} title={c.file}>
-            <span className="strip-label">{c.file.replace(/\.[^.]+$/, '').slice(-6)}</span>
-            {st?.status === 'running' && <div className="strip-progress" style={{ width: `${st.progress * 100}%` }} />}
-            {cover && (
-              <div
-                className="strip-cover"
-                style={{ left: `${(cover[0] / c.duration) * 100}%`, width: `${((cover[1] - cover[0]) / c.duration) * 100}%` }}
-              />
-            )}
-          </div>
-        );
-      })}
-      {marker && clips.findIndex((c) => c.id === marker.clipId) >= 0 && (
-        <div className="strip-marker" style={{ left: pct(starts[clips.findIndex((c) => c.id === marker.clipId)]! + marker.atSec) }} />
-      )}
-      <div className="strip-head" style={{ left: pct(global) }} />
-    </div>
-  );
-}

@@ -1,4 +1,5 @@
 import { execFile, spawn, type ChildProcess } from 'node:child_process';
+import { readdir } from 'node:fs/promises';
 import { promisify } from 'node:util';
 import type { ClipInfo } from '@race-studio/core';
 
@@ -125,4 +126,42 @@ export async function makeProxy(
       else reject(new Error(`ffmpeg a échoué (code ${code}) : ${stderr.trim().split('\n').slice(-3).join(' ')}`));
     });
   });
+}
+
+/** Durée d'un fichier audio ou vidéo, en secondes. */
+export async function probeDuration(path: string): Promise<number> {
+  const { stdout } = await run('ffprobe', ['-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', path]);
+  const d = Number(stdout.trim());
+  if (!Number.isFinite(d) || d <= 0) throw new Error('durée illisible');
+  return d;
+}
+
+/**
+ * Vignettes de la frise : une image toutes les `interval` secondes, tirée de la copie d'aperçu
+ * (on ne décode que les images clés, une par seconde : c'est très rapide).
+ * Fichiers 00001.jpg (t = 0), 00002.jpg (t = interval)…
+ */
+export async function makeThumbnails(proxy: string, dir: string, interval: number): Promise<number> {
+  const args = [
+    '-hide_banner', '-v', 'error', '-y',
+    '-skip_frame', 'nokey',
+    '-i', proxy,
+    '-vf', `fps=1/${interval}:round=near,scale=-2:90`,
+    '-fps_mode', 'vfr',
+    '-q:v', '5',
+    `${dir}/%05d.jpg`,
+  ];
+  await new Promise<void>((resolve, reject) => {
+    const p = spawn('ffmpeg', args, { stdio: ['ignore', 'ignore', 'pipe'] });
+    running.add(p);
+    let err = '';
+    p.stderr.on('data', (d: Buffer) => (err = (err + d.toString()).slice(-2000)));
+    p.on('error', reject);
+    p.on('close', (code) => {
+      running.delete(p);
+      if (code === 0) resolve();
+      else reject(new Error(`ffmpeg (vignettes) : ${err.trim() || code}`));
+    });
+  });
+  return (await readdir(dir)).filter((f) => f.endsWith('.jpg')).length;
 }

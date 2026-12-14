@@ -7,8 +7,9 @@ export * from './sync.ts';
 export * from './metrics.ts';
 export * from './layout.ts';
 export * from './draw.ts';
+export * from './segments.ts';
 
 /** Mix par défaut : 70 % musique / 30 % son original. */
 export const DEFAULT_MIX = { music: 0.7, original: 0.3 } as const;
 
-export const CORE_VERSION = '0.2.0';
+export const CORE_VERSION = '0.3.0';

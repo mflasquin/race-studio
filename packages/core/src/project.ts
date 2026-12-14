@@ -1,6 +1,7 @@
 // Format du fichier projet (race-studio.json), rangé dans le dossier de la course.
 // Les chemins sont relatifs à ce dossier. Claude pourra plus tard modifier ce fichier.
 
+import { normalizeSegments, type Segment } from './segments.ts';
 import { FORMAT_IDS, isFormatId, resolveLayout, type FormatId, type Layouts } from './layout.ts';
 
 export const PROJECT_FILE_NAME = 'race-studio.json';
@@ -37,6 +38,10 @@ export interface Project {
   layouts?: Layouts;
   /** Format affiché dans l'aperçu. */
   previewFormat?: FormatId;
+  /** Extraits du montage, dans l'ordre de lecture. */
+  segments?: Segment[];
+  /** Garder les extraits dans l'ordre chronologique (vrai par défaut). */
+  chronoLock?: boolean;
 }
 
 /** Infos lues par ffprobe sur un rush (non enregistrées dans le projet). */
@@ -102,6 +107,8 @@ export function normalizeProject(raw: unknown, fallbackName: string): Project {
     project.layouts = layouts;
   }
   if (isFormatId(r.previewFormat)) project.previewFormat = r.previewFormat;
+  if (Array.isArray(r.segments)) project.segments = normalizeSegments(r.segments, undefined);
+  if (r.chronoLock === false) project.chronoLock = false;
   for (const key of ['fit', 'music', 'logo'] as const) {
     if (typeof r[key] === 'string' && r[key]) project[key] = r[key] as string;
   }
