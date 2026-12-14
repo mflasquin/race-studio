@@ -26,7 +26,8 @@ L'utilisateur parle français : répondre en français, simplement, sans jargon.
 - Aucune donnée de course dans la repo (vidéos, audio, .fit, exports, copies d'aperçu) : tout passe par `.gitignore`.
 - Aperçu sur des copies 720p H.264 ; l'export repart toujours des originaux.
 - Sortie ffmpeg : toujours un `-r` explicite (ex. `-r 60000/1001`), sinon le débit double.
-- Vitesse km/h lissée par une moyenne sur une fenêtre centrée ±4 s.
+- Widgets dessinés sur Canvas par `core/draw.ts`, le même code dans le navigateur et sur le serveur (`@napi-rs/canvas`, police Barlow Condensed des deux côtés). Ne jamais dessiner un widget ailleurs.
+- Vitesse et allure calculées depuis la distance, sur une fenêtre centrée ±4 s (pas de retard) ; altitude lissée ±7 s ; D+ avec 1 m d'hystérésis ; allure masquée hors 2–15 min/km.
 - Calage caméra/montre : `sync.offsetSec` = secondes à ajouter au `creation_time` du rush pour obtenir l'heure UTC du .fit (cross de Nuillé : 21659).
 - Le serveur arrête ses ffmpeg quand il s'éteint (sinon ils continuent seuls).
 - Extraits : chronologie respectée par défaut (verrou), 2-3 s avant le départ, pas deux fois la même montée, peu de rushs recadrés, garder le passage sous l'arche d'arrivée. Un extrait « bouche-trou » peut absorber le reste pour tomber pile sur la durée de la musique.

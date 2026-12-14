@@ -1,6 +1,8 @@
 // Format du fichier projet (race-studio.json), rangé dans le dossier de la course.
 // Les chemins sont relatifs à ce dossier. Claude pourra plus tard modifier ce fichier.
 
+import { FORMAT_IDS, isFormatId, resolveLayout, type FormatId, type Layouts } from './layout.ts';
+
 export const PROJECT_FILE_NAME = 'race-studio.json';
 /** Dossier de travail (copies d'aperçu…) créé à côté du fichier projet. */
 export const WORK_DIR_NAME = '.race-studio';
@@ -31,6 +33,10 @@ export interface Project {
   music?: string;
   logo?: string;
   sync: SyncSettings;
+  /** Placement des widgets, par format d'export (absent = mise en page par défaut). */
+  layouts?: Layouts;
+  /** Format affiché dans l'aperçu. */
+  previewFormat?: FormatId;
 }
 
 /** Infos lues par ffprobe sur un rush (non enregistrées dans le projet). */
@@ -87,6 +93,15 @@ export function normalizeProject(raw: unknown, fallbackName: string): Project {
     sync: { offsetSec: Number.isFinite(offsetSec) ? offsetSec : 0 },
   };
   if (syncRaw.marker) project.sync.marker = syncRaw.marker;
+  if (r.layouts && typeof r.layouts === 'object') {
+    const layouts: Layouts = {};
+    for (const f of FORMAT_IDS) {
+      const l = (r.layouts as Layouts)[f];
+      if (Array.isArray(l)) layouts[f] = resolveLayout({ [f]: l }, f);
+    }
+    project.layouts = layouts;
+  }
+  if (isFormatId(r.previewFormat)) project.previewFormat = r.previewFormat;
   for (const key of ['fit', 'music', 'logo'] as const) {
     if (typeof r[key] === 'string' && r[key]) project[key] = r[key] as string;
   }

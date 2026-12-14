@@ -13,7 +13,7 @@ Il tourne en local : une page dans le navigateur, et un petit serveur sur l'ordi
 ## Prérequis
 
 - Node.js 26 (version indiquée dans `.nvmrc` : `nvm use`)
-- ffmpeg avec libass (`brew install ffmpeg` sur Mac)
+- ffmpeg (`brew install ffmpeg` sur Mac)
 
 ## Démarrer
 

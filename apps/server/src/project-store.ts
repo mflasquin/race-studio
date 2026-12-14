@@ -9,7 +9,9 @@ import {
   parseFit,
   PROJECT_FILE_NAME,
   WORK_DIR_NAME,
+  buildTrack,
   type Activity,
+  type Track,
   type ClipInfo,
   type Project,
 } from '@race-studio/core';
@@ -26,6 +28,8 @@ export interface OpenProject {
   project: Project;
   clips: ClipInfo[];
   activity?: Activity;
+  /** Valeurs des widgets seconde par seconde, calculées une fois. */
+  track?: Track;
   warnings: string[];
 }
 
@@ -100,13 +104,13 @@ export async function openProject(folderInput: string): Promise<OpenProject> {
 
   await writeJson(projectPath, project);
   await rememberRecent(folder);
-  return { folder, project, clips, activity, warnings };
+  return { folder, project, clips, activity, track: activity && buildTrack(activity), warnings };
 }
 
 export async function saveProject(open: OpenProject, raw: unknown): Promise<Project> {
   const next = normalizeProject(raw, open.project.name);
   // Les rushs restent ceux du dossier : on ne garde que les réglages modifiables ici.
-  open.project = { ...open.project, name: next.name, sync: next.sync };
+  open.project = { ...open.project, name: next.name, sync: next.sync, layouts: next.layouts, previewFormat: next.previewFormat };
   await writeJson(join(open.folder, PROJECT_FILE_NAME), open.project);
   return open.project;
 }

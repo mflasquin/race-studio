@@ -1,9 +1,10 @@
 import Fastify from 'fastify';
 import fastifyStatic from '@fastify/static';
-import { CORE_VERSION } from '@race-studio/core';
+import { CORE_VERSION, isFormatId } from '@race-studio/core';
 import { detectEncoders, killRunningFfmpeg } from './ffmpeg.ts';
 import { listRecent, openProject, saveProject, type OpenProject } from './project-store.ts';
 import { ProxyQueue } from './proxies.ts';
+import { registerOverlayFonts, renderCheckFrame } from './render.ts';
 
 // Petit serveur local : lit les fichiers du projet et lance ffmpeg.
 const PORT = Number(process.env.PORT ?? 4300);
@@ -80,6 +81,15 @@ app.get('/api/proxies', async () => {
   return { states: proxies?.status() ?? {} };
 });
 
+/** Image de contrôle en pleine qualité : rush original + widgets dessinés par le serveur. */
+app.get<{ Querystring: { clip?: string; t?: string; format?: string; size?: string } }>('/api/check-frame.png', async (req, reply) => {
+  const p = requireProject();
+  const { clip, t, format, size } = req.query;
+  if (!clip || !isFormatId(format)) throw Object.assign(new Error('Paramètres manquants.'), { statusCode: 400 });
+  const png = await renderCheckFrame(p, clip, Math.max(0, Number(t) || 0), format, Math.min(2160, Math.max(240, Number(size) || 1080)));
+  return reply.type('image/png').header('cache-control', 'no-store').send(png);
+});
+
 app.get<{ Params: { id: string } }>('/media/proxy/:id', async (req, reply) => {
   requireProject();
   const id = req.params.id;
@@ -99,6 +109,8 @@ for (const sig of ['SIGINT', 'SIGTERM'] as const) {
     process.exit(0);
   });
 }
+
+registerOverlayFonts();
 
 await app.listen({ port: PORT, host: '127.0.0.1' }).catch((err) => {
   app.log.error(err);

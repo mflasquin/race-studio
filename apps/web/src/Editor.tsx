@@ -1,6 +1,15 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent } from 'react';
 import {
+  buildTrack,
   clipTimeToUtc,
+  defaultLayout,
+  FORMAT_IDS,
+  FORMATS,
+  metricsAt,
+  resolveLayout,
+  WIDGET_LABELS,
+  type FormatId,
+  type WidgetBox,
   formatDuration,
   formatOffset,
   offsetFromMarker,
@@ -11,6 +20,7 @@ import {
   type ProxyState,
 } from '@race-studio/core';
 import { api, type ProjectView } from './api.ts';
+import { Stage } from './Stage.tsx';
 
 interface Props {
   view: ProjectView;
@@ -30,6 +40,7 @@ export function Editor({ view, onClose, onReload }: Props) {
   const [clipIndex, setClipIndex] = useState(0);
   const [time, setTime] = useState(0);
   const [playing, setPlaying] = useState(false);
+  const [editing, setEditing] = useState(false);
   const videoRef = useRef<HTMLVideoElement>(null);
   const pendingSeek = useRef<number | undefined>(undefined);
   const wantPlay = useRef(false);
@@ -52,6 +63,15 @@ export function Editor({ view, onClose, onReload }: Props) {
   useEffect(() => {
     if (view.activity) api.activity().then(setActivity).catch(() => undefined);
   }, [view.activity]);
+
+  // Valeurs des widgets seconde par seconde (même calcul que l'export).
+  const track = useMemo(() => (activity ? buildTrack(activity) : undefined), [activity]);
+
+  // Mise en page des widgets pour le format choisi.
+  const format: FormatId = project.previewFormat ?? 'landscape';
+  const boxes = useMemo(() => resolveLayout(project.layouts, format), [project.layouts, format]);
+  const setBoxes = (next: WidgetBox[]) => setProject((p) => ({ ...p, layouts: { ...p.layouts, [format]: next } }));
+  const setFormat = (f: FormatId) => setProject((p) => ({ ...p, previewFormat: f }));
 
   // Suivi des copies d'aperçu tant qu'elles ne sont pas toutes prêtes.
   useEffect(() => {
@@ -189,6 +209,15 @@ export function Editor({ view, onClose, onReload }: Props) {
   const rec = activity && realMs !== undefined ? recordAt(activity, realMs) : undefined;
   const sinceStart = view.activity && realMs !== undefined ? (realMs - view.activity.startMs) / 1000 : undefined;
 
+  // Pendant le placement, on montre les widgets même avant le départ.
+  const metrics = track && realMs !== undefined ? metricsAt(track, realMs, editing) : undefined;
+
+  function openCheckFrame() {
+    if (!clip) return;
+    const q = new URLSearchParams({ clip: clip.id, t: time.toFixed(3), format });
+    window.open(`/api/check-frame.png?${q}`, '_blank');
+  }
+
   const global = (starts[clipIndex] ?? 0) + time;
   const proxyState = clip ? proxies[clip.id] : undefined;
   const readyCount = Object.values(proxies).filter((s) => s.status === 'ready').length;
@@ -209,7 +238,7 @@ export function Editor({ view, onClose, onReload }: Props) {
       </header>
 
       <section className="stage">
-        <div className="player">
+        <Stage format={format} boxes={boxes} track={track} metrics={metrics} editing={editing} onBoxesChange={setBoxes}>
           {clip && ready ? (
             <video
               key={clip.id}
@@ -237,7 +266,7 @@ export function Editor({ view, onClose, onReload }: Props) {
                     : `En attente de la copie d'aperçu de ${clip.file}…`}
             </div>
           )}
-        </div>
+        </Stage>
 
         <div className="transport">
           <button onClick={togglePlay} disabled={!ready} className="play">
@@ -265,6 +294,44 @@ export function Editor({ view, onClose, onReload }: Props) {
       </section>
 
       <aside className="side">
+        <section className="panel">
+          <h2>Widgets</h2>
+          <div className="formats">
+            {FORMAT_IDS.map((f) => (
+              <button key={f} className={f === format ? 'selected' : ''} onClick={() => setFormat(f)}>
+                {FORMATS[f].label}
+              </button>
+            ))}
+          </div>
+          <p className="muted small">Chaque format a sa propre mise en page. L'aperçu recadre la vidéo au centre.</p>
+          <ul className="widget-list">
+            {boxes.map((b, i) => (
+              <li key={b.kind}>
+                <label>
+                  <input
+                    type="checkbox"
+                    checked={b.visible}
+                    onChange={(e) => setBoxes(boxes.map((x, j) => (j === i ? { ...x, visible: e.target.checked } : x)))}
+                  />
+                  {WIDGET_LABELS[b.kind]}
+                </label>
+              </li>
+            ))}
+          </ul>
+          <div className="row">
+            <button className={editing ? 'primary' : ''} onClick={() => setEditing((v) => !v)}>
+              {editing ? 'Terminer le placement' : 'Placer les widgets'}
+            </button>
+            <button onClick={() => setBoxes(defaultLayout(format))}>Par défaut</button>
+          </div>
+          {editing && (
+            <p className="muted small">Glisse un widget pour le déplacer, tire son coin en bas à droite pour le redimensionner (Maj : garder les proportions).</p>
+          )}
+          <button className="link small" onClick={openCheckFrame} disabled={!clip}>
+            Voir l'image d'export à cet instant
+          </button>
+        </section>
+
         <section className="panel">
           <h2>À cet instant</h2>
           <dl className="facts">

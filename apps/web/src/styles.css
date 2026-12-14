@@ -72,18 +72,54 @@ input {
 .topbar .spacer { flex: 1; }
 
 .stage { display: flex; flex-direction: column; min-width: 0; min-height: 0; padding: 12px; gap: 10px; }
-.player {
+.stage-outer {
   flex: 1;
   min-height: 0;
-  background: #000;
-  border-radius: 6px;
   display: flex;
   align-items: center;
   justify-content: center;
-  overflow: hidden;
 }
-.player video { width: 100%; height: 100%; object-fit: contain; }
+.frame { position: relative; background: #000; overflow: hidden; border-radius: 4px; }
+.frame video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.frame .placeholder { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; }
+.overlay { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
 .placeholder { color: var(--muted); padding: 24px; text-align: center; }
+
+.handles { position: absolute; inset: 0; }
+.handle {
+  position: absolute;
+  border: 1.5px dashed rgba(255, 125, 45, 0.95);
+  border-radius: 3px;
+  cursor: move;
+  touch-action: none;
+}
+.handle:hover { background: rgba(255, 125, 45, 0.12); }
+.handle-name {
+  position: absolute;
+  top: -18px;
+  left: -1px;
+  font-size: 11px;
+  padding: 1px 5px;
+  border-radius: 3px;
+  background: rgba(255, 125, 45, 0.95);
+  color: #111;
+  white-space: nowrap;
+  pointer-events: none;
+  opacity: 0;
+  z-index: 1;
+}
+.handle:hover .handle-name { opacity: 1; }
+.handle-resize {
+  position: absolute;
+  right: -6px;
+  bottom: -6px;
+  width: 12px;
+  height: 12px;
+  border-radius: 2px;
+  background: var(--accent);
+  border: 1px solid #fff;
+  cursor: nwse-resize;
+}
 
 .transport { display: flex; align-items: center; gap: 14px; }
 .transport .play { min-width: 80px; }
@@ -134,3 +170,10 @@ input {
 .badge { font-size: 11px; color: var(--accent); }
 .badge.error { color: var(--error); }
 .warnings { margin: 0; padding-left: 18px; color: #ffcf70; }
+
+.formats { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; }
+.formats button { font-size: 12px; padding: 5px 6px; }
+.formats button.selected { border-color: var(--accent); color: var(--accent); }
+.widget-list { list-style: none; padding: 0; margin: 8px 0; display: grid; grid-template-columns: 1fr 1fr; gap: 4px 8px; }
+.widget-list label { display: flex; align-items: center; gap: 6px; cursor: pointer; }
+.row { display: flex; gap: 6px; margin: 8px 0; }
