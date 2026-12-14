@@ -14,7 +14,8 @@ export interface ProjectView {
   clips: ClipInfo[];
   warnings: string[];
   activity?: ActivitySummary;
-  music?: { file: string; duration: number };
+  /** Fichiers audio du dossier (les musiques possibles) et leur durée. */
+  audio: { file: string; duration: number }[];
 }
 
 async function call<T>(method: string, url: string, body?: unknown): Promise<T> {

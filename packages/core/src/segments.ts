@@ -109,6 +109,15 @@ export function adjustToDuration(segments: Segment[], target: number, clipDurati
   };
 }
 
+/** Déplace un extrait dans la liste (de la place `from` à la place `to`). */
+export function moveSegment(segments: Segment[], from: number, to: number): Segment[] {
+  const next = [...segments];
+  const [s] = next.splice(from, 1);
+  if (!s) return segments;
+  next.splice(Math.max(0, Math.min(next.length, to)), 0, s);
+  return next;
+}
+
 /** Position d'un instant du montage : quel extrait, et où dans le rush. */
 export function locateInMontage(segments: Segment[], t: number): { index: number; clipTime: number } | undefined {
   let acc = 0;

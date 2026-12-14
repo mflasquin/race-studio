@@ -1,10 +1,15 @@
 import { useState } from 'react';
-import { formatDuration, segmentDuration, totalDuration, type ClipInfo, type Segment } from '@race-studio/core';
+import { formatDuration, MUSIC_CROSSFADE_S, segmentDuration, totalDuration, type ClipInfo, type Segment } from '@race-studio/core';
 
 interface Props {
   segments: Segment[];
   clips: ClipInfo[];
-  music?: { file: string; duration: number };
+  /** Fichiers audio du dossier. */
+  audio: { file: string; duration: number }[];
+  /** Musiques choisies, dans l'ordre. */
+  musics: { file: string; duration: number }[];
+  musicTotal: number;
+  onMusicsChange: (files: string[]) => void;
   chronoLock: boolean;
   selectedId?: string;
   currentIndex?: number;
@@ -30,7 +35,7 @@ function clipShort(clips: ClipInfo[], id: string): string {
 export function MontagePanel(p: Props) {
   const [message, setMessage] = useState<string>();
   const total = totalDuration(p.segments);
-  const target = p.music?.duration;
+  const target = p.musics.length > 0 ? p.musicTotal : undefined;
   const diff = target !== undefined ? total - target : undefined;
 
   function update(id: string, patch: Partial<Segment>) {
@@ -40,6 +45,14 @@ export function MontagePanel(p: Props) {
   function setFiller(id: string, on: boolean) {
     // Un seul bouche-trou à la fois.
     p.onChange(p.segments.map((s) => (s.id === id ? { ...s, filler: on || undefined } : { ...s, filler: on ? undefined : s.filler })));
+  }
+
+  const musicFiles = p.musics.map((m) => m.file);
+  function moveMusic(i: number, dir: -1 | 1) {
+    const next = [...musicFiles];
+    const j = i + dir;
+    [next[i], next[j]] = [next[j]!, next[i]!];
+    p.onMusicsChange(next);
   }
 
   function move(i: number, dir: -1 | 1) {
@@ -75,14 +88,51 @@ export function MontagePanel(p: Props) {
           <div style={{ width: `${Math.min(100, (total / target) * 100)}%` }} className={total > target + 0.05 ? 'over' : ''} />
         </div>
       )}
-      {p.music ? (
-        <p className="muted small" title={p.music.file}>
-          Musique : {p.music.file}
-        </p>
-      ) : (
-        <p className="muted small">Pas de musique dans le dossier : le compteur donne juste la durée du montage.</p>
-      )}
 
+      <h2 className="sub">Musiques</h2>
+      {p.musics.length > 0 ? (
+        <ol className="musics">
+          {p.musics.map((m, i) => (
+            <li key={`${m.file}-${i}`}>
+              <span className="seg-num">{i + 1}</span>
+              <span className="music-name" title={m.file}>
+                {m.file.replace(/\.[^.]+$/, '')}
+              </span>
+              <span className="muted small">{fmt(m.duration)}</span>
+              <button onClick={() => moveMusic(i, -1)} disabled={i === 0} title="Jouer plus tôt">
+                ↑
+              </button>
+              <button onClick={() => moveMusic(i, 1)} disabled={i === p.musics.length - 1} title="Jouer plus tard">
+                ↓
+              </button>
+              <button onClick={() => p.onMusicsChange(musicFiles.filter((_, j) => j !== i))} title="Retirer">
+                ✕
+              </button>
+            </li>
+          ))}
+        </ol>
+      ) : (
+        <p className="muted small">Pas de musique : le compteur donne juste la durée du montage.</p>
+      )}
+      {p.audio.length > 0 ? (
+        <select
+          className="add-music"
+          value=""
+          onChange={(e) => e.target.value && p.onMusicsChange([...musicFiles, e.target.value])}
+        >
+          <option value="">+ Ajouter une musique…</option>
+          {p.audio.map((a) => (
+            <option key={a.file} value={a.file}>
+              {a.file} ({formatDuration(a.duration)})
+            </option>
+          ))}
+        </select>
+      ) : (
+        <p className="muted small">Aucun fichier audio dans le dossier de la course (mp3, m4a, wav…).</p>
+      )}
+      {p.musics.length > 1 && <p className="muted small">Les musiques s'enchaînent avec un fondu de {MUSIC_CROSSFADE_S} s.</p>}
+
+      <h2 className="sub">Morceaux gardés</h2>
       <div className="row">
         <button
           onClick={() => setMessage(p.onAdjust())}
@@ -100,7 +150,8 @@ export function MontagePanel(p: Props) {
 
       {p.segments.length === 0 ? (
         <p className="muted small">
-          Aucun extrait. Place la vidéo au début d'un moment, appuie sur <kbd>I</kbd>, puis à la fin, appuie sur <kbd>O</kbd>.
+          Aucun morceau. Dans la frise des rushs, place la vidéo au début d'un moment, appuie sur <kbd>I</kbd>, puis à la fin, appuie sur{' '}
+          <kbd>O</kbd>.
         </p>
       ) : (
         <ol className="segments">
@@ -148,7 +199,7 @@ export function MontagePanel(p: Props) {
         </ol>
       )}
       <p className="muted small keys">
-        <kbd>I</kbd> début · <kbd>O</kbd> fin · <kbd>S</kbd> couper · <kbd>Suppr</kbd> supprimer · <kbd>⌘Z</kbd> annuler · <kbd>M</kbd> rushs / montage
+        <kbd>I</kbd> début · <kbd>O</kbd> fin · <kbd>S</kbd> couper · <kbd>Suppr</kbd> supprimer · <kbd>⌘Z</kbd> annuler · <kbd>M</kbd> vidéo sur les rushs ou le montage
       </p>
     </div>
   );

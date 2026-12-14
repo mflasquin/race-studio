@@ -4,6 +4,7 @@ import {
   adjustToDuration,
   isChronological,
   locateInMontage,
+  moveSegment,
   normalizeSegments,
   overlappingIds,
   sortChronological,
@@ -72,4 +73,10 @@ test('liste lue sur disque : rushs inconnus écartés, bornes corrigées', () =>
   );
   assert.equal(out.length, 1);
   assert.deepEqual(out[0], { id: 'a', clip: 'c2', start: 0, end: 800, label: 'départ' });
+});
+
+test('déplacer un extrait dans la liste', () => {
+  const list = [seg('a', 'c2', 0, 5), seg('b', 'c2', 10, 15), seg('c', 'c3', 0, 5)];
+  assert.deepEqual(moveSegment(list, 0, 2).map((s) => s.id), ['b', 'c', 'a']);
+  assert.deepEqual(moveSegment(list, 2, 0).map((s) => s.id), ['c', 'a', 'b']);
 });

@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent, type WheelEvent } from 'react';
+import { useMemo, useRef, type PointerEvent, type ReactNode } from 'react';
 import {
   formatDuration,
   MIN_SEGMENT_S,
@@ -6,6 +6,7 @@ import {
   type Segment,
 } from '@race-studio/core';
 import { api } from './api.ts';
+import { useZoom } from './useZoom.ts';
 
 export interface ThumbInfo {
   interval: number;
@@ -25,13 +26,14 @@ interface Props {
   overlapping: Set<string>;
   selectedId?: string;
   markIn?: number;
+  /** Vrai quand la vidéo suit cette frise (dernière frise cliquée). */
+  active: boolean;
   onSeek: (position: number) => void;
   onSelect: (id: string | undefined) => void;
   /** Pendant un glisser (true à la fin, pour l'historique d'annulation). */
   onSegmentChange: (segment: Segment, done: boolean) => void;
 }
 
-const MAX_PPS = 40;
 const TICKS = [1, 2, 5, 10, 15, 30, 60, 120, 300, 600];
 
 interface Drag {
@@ -43,74 +45,21 @@ interface Drag {
   moved: boolean;
 }
 
-/** Frise des rushs : règle, vignettes, extraits. Zoom : boutons ou Ctrl/Cmd + molette. */
+/** Frise des rushs : règle, vignettes, et les morceaux gardés à leur place dans les rushs. */
 export function Timeline(props: Props) {
-  const { clips, starts, total, position, playing, thumbs, segments, overlapping, selectedId, markIn } = props;
-  const scrollRef = useRef<HTMLDivElement>(null);
-  const [viewW, setViewW] = useState(800);
-  const [pps, setPps] = useState(0); // pixels par seconde ; 0 = tout voir
+  const { clips, starts, total, position, playing, thumbs, segments, overlapping, selectedId, markIn, active } = props;
   const drag = useRef<Drag | undefined>(undefined);
-
-  useLayoutEffect(() => {
-    const el = scrollRef.current!;
-    const ro = new ResizeObserver(() => setViewW(el.clientWidth));
-    ro.observe(el);
-    setViewW(el.clientWidth);
-    return () => ro.disconnect();
-  }, []);
-
-  const fitPps = total > 0 ? (viewW - 2) / total : 1;
-  const k = Math.max(fitPps, pps || fitPps);
-  const width = Math.max(viewW - 2, total * k);
-  const x = (t: number) => t * k;
-
-  // Pendant la lecture, la frise suit la tête de lecture.
-  useEffect(() => {
-    const el = scrollRef.current;
-    if (!el || !playing) return;
-    const px = x(position);
-    if (px < el.scrollLeft + 40 || px > el.scrollLeft + el.clientWidth - 40) el.scrollLeft = px - el.clientWidth * 0.3;
-  });
-
-  function zoom(factor: number, anchorClientX?: number) {
-    const el = scrollRef.current!;
-    const rect = el.getBoundingClientRect();
-    const anchorPx = anchorClientX !== undefined ? anchorClientX - rect.left : x(position) - el.scrollLeft;
-    const anchorT = (el.scrollLeft + anchorPx) / k;
-    const next = Math.min(MAX_PPS, Math.max(fitPps, k * factor));
-    setPps(next <= fitPps * 1.001 ? 0 : next);
-    requestAnimationFrame(() => {
-      el.scrollLeft = anchorT * next - anchorPx;
-    });
-  }
-
-  function onWheel(e: WheelEvent) {
-    if (!(e.ctrlKey || e.metaKey)) return;
-    e.preventDefault();
-    zoom(e.deltaY < 0 ? 1.25 : 0.8, e.clientX);
-  }
-
-  // Ctrl + molette : le navigateur zoomerait la page sans ce blocage.
-  useEffect(() => {
-    const el = scrollRef.current!;
-    const block = (e: globalThis.WheelEvent) => (e.ctrlKey || e.metaKey) && e.preventDefault();
-    el.addEventListener('wheel', block, { passive: false });
-    return () => el.removeEventListener('wheel', block);
-  }, []);
-
-  function timeAt(clientX: number): number {
-    const el = scrollRef.current!;
-    return Math.min(total, Math.max(0, (clientX - el.getBoundingClientRect().left + el.scrollLeft) / k));
-  }
+  const z = useZoom(total, position, playing && props.active);
+  const { k, x } = z;
 
   function scrubStart(e: PointerEvent) {
     if (e.button !== 0) return;
     (e.currentTarget as Element).setPointerCapture(e.pointerId);
     props.onSelect(undefined);
-    props.onSeek(timeAt(e.clientX));
+    props.onSeek(z.timeAt(e.clientX));
   }
   function scrubMove(e: PointerEvent) {
-    if (e.buttons === 1 && !drag.current) props.onSeek(timeAt(e.clientX));
+    if (e.buttons === 1 && !drag.current) props.onSeek(z.timeAt(e.clientX));
   }
 
   function segDown(e: PointerEvent, s: Segment, mode: Drag['mode']) {
@@ -160,21 +109,12 @@ export function Timeline(props: Props) {
   const segIndex = new Map(segments.map((s, i) => [s.id, i + 1]));
 
   return (
-    <div className="timeline">
-      <div className="timeline-tools">
-        <button onClick={() => zoom(0.5)} disabled={!pps} title="Dézoomer">
-          −
-        </button>
-        <button onClick={() => zoom(2)} disabled={k >= MAX_PPS} title="Zoomer (Ctrl/Cmd + molette)">
-          +
-        </button>
-        <button onClick={() => setPps(0)} disabled={!pps}>
-          Tout voir
-        </button>
-        <span className="muted small">Ctrl/Cmd + molette pour zoomer · glisser les bords d'un extrait pour l'ajuster</span>
-      </div>
-      <div className="timeline-scroll" ref={scrollRef} onWheel={onWheel}>
-        <div className="timeline-inner" style={{ width }} onPointerDown={scrubStart} onPointerMove={scrubMove}>
+    <div className={`timeline${active ? ' active' : ''}`}>
+      <FriseHeader title="Rushs" active={active} zoom={z}>
+        <kbd>I</kbd> / <kbd>O</kbd> pour garder un morceau · glisser ses bords pour l'ajuster
+      </FriseHeader>
+      <div className="timeline-scroll" ref={z.scrollRef} onWheel={z.onWheel}>
+        <div className="timeline-inner" style={{ width: z.width }} onPointerDown={scrubStart} onPointerMove={scrubMove}>
           <div className="tl-ruler">
             {ticks.map((t) => (
               <span key={t} className="tl-tick" style={{ left: x(t) }}>
@@ -225,8 +165,29 @@ export function Timeline(props: Props) {
   );
 }
 
+/** Titre d'une frise et ses boutons de zoom. */
+export function FriseHeader(p: { title: string; active: boolean; zoom: ReturnType<typeof useZoom>; children?: ReactNode }) {
+  return (
+    <div className="timeline-tools">
+      <span className={`frise-title${p.active ? ' active' : ''}`} title={p.active ? 'La vidéo suit cette frise' : 'Clique dans la frise pour que la vidéo la suive'}>
+        {p.title}
+      </span>
+      <button onClick={p.zoom.zoomOut} disabled={!p.zoom.canZoomOut} title="Dézoomer">
+        −
+      </button>
+      <button onClick={p.zoom.zoomIn} disabled={!p.zoom.canZoomIn} title="Zoomer (Ctrl/Cmd + molette)">
+        +
+      </button>
+      <button onClick={p.zoom.fit} disabled={!p.zoom.canZoomOut}>
+        Tout voir
+      </button>
+      <span className="muted small">{p.children}</span>
+    </div>
+  );
+}
+
 /** Vignettes d'un rush : on n'en affiche qu'une sur n quand la frise est dézoomée. */
-function ClipThumbs({ clip, left, k, info }: { clip: ClipInfo; left: number; k: number; info?: ThumbInfo }) {
+export function ClipThumbs({ clip, left, k, info }: { clip: ClipInfo; left: number; k: number; info?: ThumbInfo }) {
   const width = clip.duration * k;
   const items: { n: number; t: number; w: number }[] = [];
   if (info) {

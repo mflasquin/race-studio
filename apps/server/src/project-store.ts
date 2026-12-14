@@ -24,6 +24,11 @@ const AUDIO_EXT = /\.(mp3|m4a|aac|wav|flac|ogg)$/i;
 const IMAGE_EXT = /\.(png|jpe?g|webp|svg)$/i;
 const FIT_EXT = /\.fit$/i;
 
+export interface AudioFile {
+  file: string;
+  duration: number;
+}
+
 /** Projet ouvert en mémoire. */
 export interface OpenProject {
   folder: string;
@@ -32,8 +37,8 @@ export interface OpenProject {
   activity?: Activity;
   /** Valeurs des widgets seconde par seconde, calculées une fois. */
   track?: Track;
-  /** Musique et sa durée (pour caler le montage). */
-  music?: { file: string; duration: number };
+  /** Fichiers audio du dossier et leur durée (les musiques possibles). */
+  audio: AudioFile[];
   warnings: string[];
 }
 
@@ -58,7 +63,8 @@ async function scanFolder(folder: string): Promise<Project> {
     .map((file) => ({ id: clipIdFromFile(file), file }));
 
   project.fit = names.find((n) => FIT_EXT.test(n));
-  project.music = names.find((n) => AUDIO_EXT.test(n));
+  const music = names.find((n) => AUDIO_EXT.test(n));
+  project.musics = music ? [music] : [];
   project.logo = names.find((n) => IMAGE_EXT.test(n));
   return project;
 }
@@ -94,14 +100,16 @@ export async function openProject(folderInput: string): Promise<OpenProject> {
   project.clips = clips.map(({ id, file }) => ({ id, file }));
   project.segments = cleanSegments(project, clips);
 
-  let music: OpenProject['music'];
-  if (project.music) {
+  const audio: AudioFile[] = [];
+  const audioNames = (await readdir(folder)).filter((n) => !n.startsWith('.') && AUDIO_EXT.test(n)).sort();
+  for (const file of audioNames) {
     try {
-      music = { file: project.music, duration: await probeDuration(join(folder, project.music)) };
+      audio.push({ file, duration: await probeDuration(join(folder, file)) });
     } catch (e) {
-      warnings.push(`${project.music} : ${(e as Error).message}`);
+      warnings.push(`${file} : ${(e as Error).message}`);
     }
   }
+  project.musics = keepKnownMusics(project.musics, audio);
 
   let activity: Activity | undefined;
   if (project.fit) {
@@ -118,7 +126,7 @@ export async function openProject(folderInput: string): Promise<OpenProject> {
 
   await writeJson(projectPath, project);
   await rememberRecent(folder);
-  return { folder, project, clips, activity, track: activity && buildTrack(activity), music, warnings };
+  return { folder, project, clips, activity, track: activity && buildTrack(activity), audio, warnings };
 }
 
 /** Extraits valides pour les rushs présents, triés si le verrou chronologique est mis. */
@@ -138,10 +146,16 @@ export async function saveProject(open: OpenProject, raw: unknown): Promise<Proj
     layouts: next.layouts,
     previewFormat: next.previewFormat,
     chronoLock: next.chronoLock,
+    musics: keepKnownMusics(next.musics, open.audio),
   };
   open.project.segments = cleanSegments({ ...open.project, segments: next.segments }, open.clips);
   await writeJson(join(open.folder, PROJECT_FILE_NAME), open.project);
   return open.project;
+}
+
+/** Musiques présentes dans le dossier, dans l'ordre choisi. */
+function keepKnownMusics(list: string[] | undefined, audio: AudioFile[]): string[] {
+  return (list ?? []).filter((m) => audio.some((a) => a.file === m));
 }
 
 export function workDir(folder: string): string {

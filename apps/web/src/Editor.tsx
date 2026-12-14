@@ -8,9 +8,12 @@ import {
   FORMATS,
   formatDuration,
   formatOffset,
+  locateInMontage,
   metricsAt,
   MIN_SEGMENT_S,
   montageStarts,
+  moveSegment,
+  musicPlan,
   newSegmentId,
   offsetFromMarker,
   overlappingIds,
@@ -31,6 +34,7 @@ import { api, type ProjectView } from './api.ts';
 import { Stage } from './Stage.tsx';
 import { Timeline, type ThumbInfo } from './Timeline.tsx';
 import { MontagePanel } from './MontagePanel.tsx';
+import { MontageTimeline } from './MontageTimeline.tsx';
 
 interface Props {
   view: ProjectView;
@@ -104,6 +108,14 @@ export function Editor({ view, onClose, onReload }: Props) {
   const chronoLock = project.chronoLock !== false;
   const overlapping = useMemo(() => overlappingIds(segments), [segments]);
   const history = useRef<Segment[][]>([]);
+
+  // --- Musiques : à la suite, avec un fondu enchaîné ---
+  const musics = useMemo(() => {
+    const list = (project.musics ?? []).flatMap((f) => view.audio.filter((a) => a.file === f).slice(0, 1));
+    const plan = musicPlan(list.map((m) => m.duration));
+    return { list: list.map((m, i) => ({ ...m, start: plan.starts[i]! })), total: plan.total };
+  }, [project.musics, view.audio]);
+  const setMusics = (files: string[]) => setProject((p) => ({ ...p, musics: files }));
   const dragRecorded = useRef(false);
 
   const setSegments = useCallback(
@@ -206,6 +218,15 @@ export function Editor({ view, onClose, onReload }: Props) {
   // Mode montage : on ne lit que les extraits, à la suite.
   const montageIdx = useRef(-1);
   const segmentAtPlayhead = segments.findIndex((s) => s.clip === clip?.id && time >= s.start - 0.02 && time < s.end - 0.02);
+  // Morceau du montage en cours : celui qu'on lit, sinon le premier qui contient la tête de lecture.
+  const known = segments[montageIdx.current];
+  const curIdx =
+    known && known.clip === clip?.id && time >= known.start - 0.05 && time <= known.end + 0.05 ? montageIdx.current : segmentAtPlayhead;
+
+  const montageTotal = totalDuration(segments);
+  const mStarts = montageStarts(segments);
+  const curSeg = segments[curIdx];
+  const montageTime = curSeg ? mStarts[curIdx]! + Math.max(0, Math.min(time, curSeg.end) - curSeg.start) : undefined;
 
   const playSegment = useCallback(
     (idx: number) => {
@@ -223,7 +244,7 @@ export function Editor({ view, onClose, onReload }: Props) {
     if (!v.paused) return v.pause();
     if (mode === 'montage') {
       if (segments.length === 0) return flash("Pas encore d'extrait : marque-en avec I et O.");
-      if (segmentAtPlayhead >= 0) montageIdx.current = segmentAtPlayhead;
+      if (curIdx >= 0) montageIdx.current = curIdx;
       else {
         // Prochain extrait après la tête de lecture, sinon le premier.
         const next = segments.findIndex((s) => (starts[clipIds.indexOf(s.clip)] ?? 0) + s.start >= position);
@@ -231,7 +252,7 @@ export function Editor({ view, onClose, onReload }: Props) {
       }
     }
     void v.play();
-  }, [clipIds, mode, playSegment, position, ready, segmentAtPlayhead, segments, starts]);
+  }, [clipIds, curIdx, mode, playSegment, position, ready, segments, starts]);
 
   // Refs pour la boucle d'affichage (elle tourne en dehors du rendu React).
   const live = useRef({ mode, segments, clipId: clip?.id, playSegment });
@@ -282,10 +303,28 @@ export function Editor({ view, onClose, onReload }: Props) {
     else setPlaying(false);
   }
 
-  function switchMode(m: Mode) {
-    setMode(m);
+  /** Clic dans la frise des rushs : la vidéo lit les rushs en entier. */
+  function seekRush(t: number) {
+    setMode('rushes');
     montageIdx.current = -1;
-    flash(m === 'montage' ? 'Lecture du montage : seuls les extraits sont lus, à la suite.' : 'Lecture des rushs en entier.');
+    seekPosition(t);
+  }
+
+  /** Clic dans la frise du montage : la vidéo ne lit que les morceaux gardés, à la suite. */
+  function seekMontage(t: number) {
+    setMode('montage');
+    const loc = locateInMontage(segments, Math.max(0, Math.min(montageTotal - 0.01, t)));
+    const s = loc && segments[loc.index];
+    if (!loc || !s) return;
+    montageIdx.current = loc.index;
+    goTo(clipIds.indexOf(s.clip), loc.clipTime);
+  }
+
+  function toggleMode() {
+    if (mode === 'montage') return seekRush(position);
+    if (curIdx < 0) return flash('La vidéo n’est pas sur un morceau gardé : clique dans la frise du montage.');
+    montageIdx.current = curIdx;
+    setMode('montage');
   }
 
   // --- Découpe ---
@@ -311,7 +350,7 @@ export function Editor({ view, onClose, onReload }: Props) {
 
   function cutHere() {
     const target =
-      segments.find((s) => s.id === selectedId && s.clip === clip?.id && time > s.start && time < s.end) ?? segments[segmentAtPlayhead];
+      segments.find((s) => s.id === selectedId && s.clip === clip?.id && time > s.start && time < s.end) ?? segments[curIdx];
     if (!target) return flash('Place la tête de lecture dans un extrait pour le couper.');
     const next = splitSegment(segments, target.id, round2(time));
     if (!next) return flash('Trop près du bord de l’extrait pour couper.');
@@ -346,9 +385,16 @@ export function Editor({ view, onClose, onReload }: Props) {
     } else setProject((p) => ({ ...p, segments: next }));
   }
 
+  function onMontageTrim(s: Segment, edge: 'start' | 'end', done: boolean) {
+    onSegmentDrag(s, done);
+    // On montre l'image du bord qu'on tire.
+    montageIdx.current = segments.findIndex((x) => x.id === s.id);
+    goTo(clipIds.indexOf(s.clip), edge === 'end' ? s.end - 0.05 : s.start, false);
+  }
+
   function adjust(): string | undefined {
-    if (!view.music) return 'Pas de musique.';
-    const r = adjustToDuration(segments, view.music.duration, Object.fromEntries(clips.map((c) => [c.id, c.duration])));
+    if (musics.list.length === 0) return 'Pas de musique.';
+    const r = adjustToDuration(segments, musics.total, Object.fromEntries(clips.map((c) => [c.id, c.duration])));
     if (!r.ok) return r.reason;
     setSegments(r.segments);
     return `Bouche-trou ${r.delta >= 0 ? 'allongé' : 'raccourci'} de ${Math.abs(r.delta).toFixed(1)} s : le montage tombe pile sur la musique.`;
@@ -366,7 +412,8 @@ export function Editor({ view, onClose, onReload }: Props) {
       } else if (e.code === 'ArrowLeft' || e.code === 'ArrowRight') {
         e.preventDefault();
         const step = (e.shiftKey ? 1 : 5) * (e.code === 'ArrowLeft' ? -1 : 1);
-        seekPosition(position + step);
+        if (mode === 'montage' && montageTime !== undefined) seekMontage(montageTime + step);
+        else seekPosition(position + step);
       } else if (mod && e.code === 'KeyZ') {
         e.preventDefault();
         undo();
@@ -375,7 +422,7 @@ export function Editor({ view, onClose, onReload }: Props) {
       } else if (e.code === 'KeyI') markInHere();
       else if (e.code === 'KeyO') markOutHere();
       else if (e.code === 'KeyS') cutHere();
-      else if (e.code === 'KeyM') switchMode(mode === 'montage' ? 'rushes' : 'montage');
+      else if (e.code === 'KeyM') toggleMode();
       else if (e.code === 'Delete' || e.code === 'Backspace') {
         e.preventDefault();
         deleteSelected();
@@ -421,10 +468,6 @@ export function Editor({ view, onClose, onReload }: Props) {
 
   const proxyState = clip ? proxies[clip.id] : undefined;
   const readyCount = Object.values(proxies).filter((s) => s.status === 'ready').length;
-  const montageTotal = totalDuration(segments);
-  const mStarts = montageStarts(segments);
-  const curSeg = segments[segmentAtPlayhead];
-  const montageTime = curSeg ? mStarts[segmentAtPlayhead]! + (time - curSeg.start) : undefined;
 
   return (
     <div className="editor">
@@ -476,14 +519,9 @@ export function Editor({ view, onClose, onReload }: Props) {
           <button onClick={togglePlay} disabled={!ready} className="play">
             {playing ? 'Pause' : 'Lecture'}
           </button>
-          <div className="segmented" title="M pour basculer">
-            <button className={mode === 'rushes' ? 'selected' : ''} onClick={() => switchMode('rushes')}>
-              Rushs
-            </button>
-            <button className={mode === 'montage' ? 'selected' : ''} onClick={() => switchMode('montage')}>
-              Montage
-            </button>
-          </div>
+          <span className="muted small" title="M pour passer de l'un à l'autre">
+            {mode === 'montage' ? 'Montage' : 'Rushs'}
+          </span>
           <span className="timecode">
             {mode === 'montage'
               ? `${montageTime !== undefined ? formatDuration(montageTime) : '–:––'} / ${formatDuration(montageTotal)}`
@@ -516,9 +554,29 @@ export function Editor({ view, onClose, onReload }: Props) {
           overlapping={overlapping}
           selectedId={selectedId}
           markIn={markIn}
-          onSeek={seekPosition}
+          active={mode === 'rushes'}
+          onSeek={seekRush}
           onSelect={setSelectedId}
           onSegmentChange={onSegmentDrag}
+        />
+
+        <MontageTimeline
+          segments={segments}
+          clips={clips}
+          thumbs={thumbs}
+          overlapping={overlapping}
+          selectedId={selectedId}
+          musics={musics.list}
+          musicTotal={musics.total}
+          position={montageTime}
+          playing={playing}
+          active={mode === 'montage'}
+          chronoLock={chronoLock}
+          onSeek={seekMontage}
+          onSelect={setSelectedId}
+          onTrim={onMontageTrim}
+          onMove={(from, to) => setSegments(moveSegment(segments, from, to), { sort: false })}
+          onLockedMove={() => flash('Pour changer l’ordre des morceaux, décoche « Ordre chronologique » dans l’onglet Montage.')}
         />
       </section>
 
@@ -537,10 +595,13 @@ export function Editor({ view, onClose, onReload }: Props) {
             <MontagePanel
               segments={segments}
               clips={clips}
-              music={view.music}
+              audio={view.audio}
+              musics={musics.list}
+              musicTotal={musics.total}
+              onMusicsChange={setMusics}
               chronoLock={chronoLock}
               selectedId={selectedId}
-              currentIndex={segmentAtPlayhead >= 0 ? segmentAtPlayhead : undefined}
+              currentIndex={curIdx >= 0 ? curIdx : undefined}
               overlapping={overlapping}
               onSelect={selectSegment}
               onChange={(next) => setSegments(next, { sort: false })}
@@ -686,11 +747,11 @@ export function Editor({ view, onClose, onReload }: Props) {
                   </li>
                 ))}
               </ul>
-              {view.music && (
-                <p className="small">
-                  Musique : {view.music.file} ({formatDuration(view.music.duration)})
+              {musics.list.map((m, i) => (
+                <p key={`${m.file}-${i}`} className="small">
+                  Musique {i + 1} : {m.file} ({formatDuration(m.duration)})
                 </p>
-              )}
+              ))}
             </section>
             {view.warnings.length > 0 && (
               <section className="panel">

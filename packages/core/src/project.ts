@@ -31,7 +31,8 @@ export interface Project {
   /** Rushs dans l'ordre chronologique. */
   clips: ProjectClip[];
   fit?: string;
-  music?: string;
+  /** Musiques, jouées à la suite dans cet ordre (voir music.ts). */
+  musics?: string[];
   logo?: string;
   sync: SyncSettings;
   /** Placement des widgets, par format d'export (absent = mise en page par défaut). */
@@ -109,7 +110,10 @@ export function normalizeProject(raw: unknown, fallbackName: string): Project {
   if (isFormatId(r.previewFormat)) project.previewFormat = r.previewFormat;
   if (Array.isArray(r.segments)) project.segments = normalizeSegments(r.segments, undefined);
   if (r.chronoLock === false) project.chronoLock = false;
-  for (const key of ['fit', 'music', 'logo'] as const) {
+  // Ancien format : une seule musique dans "music".
+  const musics = Array.isArray(r.musics) ? r.musics : typeof r.music === 'string' && r.music ? [r.music] : [];
+  project.musics = musics.filter((m): m is string => typeof m === 'string' && !!m);
+  for (const key of ['fit', 'logo'] as const) {
     if (typeof r[key] === 'string' && r[key]) project[key] = r[key] as string;
   }
   return project;

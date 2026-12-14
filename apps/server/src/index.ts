@@ -29,7 +29,7 @@ function projectView(p: OpenProject) {
     project: p.project,
     clips: p.clips,
     warnings: p.warnings,
-    music: p.music,
+    audio: p.audio,
     activity: a && {
       sport: a.sport,
       startMs: a.startMs,
