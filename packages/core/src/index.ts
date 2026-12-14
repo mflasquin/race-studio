@@ -10,5 +10,6 @@ export * from './draw.ts';
 export * from './segments.ts';
 export * from './music.ts';
 export * from './audio.ts';
+export * from './export.ts';
 
-export const CORE_VERSION = '0.5.0';
+export const CORE_VERSION = '0.6.0';

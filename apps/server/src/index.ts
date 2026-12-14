@@ -1,12 +1,14 @@
 import { join } from 'node:path';
 import Fastify from 'fastify';
 import fastifyStatic from '@fastify/static';
-import { CORE_VERSION, isFormatId } from '@race-studio/core';
+import { CORE_VERSION, isFormatId, resolveExportSettings } from '@race-studio/core';
 import { detectEncoders, killRunningFfmpeg } from './ffmpeg.ts';
 import { listRecent, openProject, saveProject, type OpenProject } from './project-store.ts';
 import { ProxyQueue } from './proxies.ts';
 import { registerOverlayFonts, renderCheckFrame } from './render.ts';
 import { SoundStore } from './sound.ts';
+import { ExportQueue, renderCover } from './export.ts';
+import { execFile } from 'node:child_process';
 
 // Petit serveur local : lit les fichiers du projet et lance ffmpeg.
 const PORT = Number(process.env.PORT ?? 4300);
@@ -18,6 +20,7 @@ await app.register(fastifyStatic, { root: process.cwd(), serve: false });
 let current: OpenProject | undefined;
 let proxies: ProxyQueue | undefined;
 let sound: SoundStore | undefined;
+const exportsQueue = new ExportQueue(() => current, (msg) => app.log.info(msg));
 
 function requireProject(): OpenProject {
   if (!current) throw Object.assign(new Error('Aucun projet ouvert.'), { statusCode: 409 });
@@ -32,6 +35,7 @@ function projectView(p: OpenProject) {
     project: p.project,
     clips: p.clips,
     warnings: p.warnings,
+    rev: p.rev,
     audio: p.audio,
     activity: a && {
       sport: a.sport,
@@ -71,7 +75,12 @@ app.get('/api/project', async () => (current ? projectView(current) : null));
 
 app.put<{ Body: unknown }>('/api/project', async (req) => {
   const p = requireProject();
-  return { project: await saveProject(p, req.body) };
+  // Un onglet resté ouvert sur une ancienne version ne doit pas écraser le travail fait ailleurs.
+  const rev = req.headers['x-project-rev'];
+  if (rev !== undefined && Number(rev) !== p.rev) {
+    throw Object.assign(new Error('Le projet a été modifié ailleurs : rechargement.'), { statusCode: 409 });
+  }
+  return { project: await saveProject(p, req.body), rev: p.rev };
 });
 
 /** Les points du .fit, pour l'aperçu. */
@@ -130,6 +139,53 @@ app.get<{ Querystring: { file?: string } }>('/api/peaks/music', async (req) => {
   const a = p.audio.find((x) => x.file === req.query.file);
   if (!a || !sound) throw Object.assign(new Error('Musique inconnue.'), { statusCode: 404 });
   return sound.peaks(join(p.folder, a.file), `music:${a.file}`);
+});
+
+// --- Export ---
+app.get('/api/exports', async () => ({ jobs: exportsQueue.list() }));
+
+app.post<{ Body: { jobs?: { label?: string; settings?: unknown }[] } }>('/api/exports', async (req) => {
+  const p = requireProject();
+  const items = (req.body?.jobs ?? []).map((j) => ({ label: String(j.label ?? 'Export'), settings: resolveExportSettings(j.settings) }));
+  if (items.length === 0) throw Object.assign(new Error('Choisis au moins un format.'), { statusCode: 400 });
+  if (!(p.project.segments ?? []).length) throw Object.assign(new Error("Le montage est vide : garde d'abord des morceaux."), { statusCode: 400 });
+  return { jobs: exportsQueue.add(p, items) };
+});
+
+app.post<{ Params: { id: string } }>('/api/exports/:id/cancel', async (req) => {
+  exportsQueue.cancel(req.params.id);
+  return { ok: true };
+});
+
+app.post('/api/exports/clear', async () => {
+  exportsQueue.clearFinished();
+  return { ok: true };
+});
+
+/** Montre le fichier exporté dans le Finder (ou l'Explorateur). */
+app.post<{ Body: { file?: string } }>('/api/reveal', async (req) => {
+  const p = requireProject();
+  const file = req.body?.file;
+  if (!file || file.includes('..')) throw Object.assign(new Error('Fichier inconnu.'), { statusCode: 400 });
+  const path = join(p.folder, file);
+  if (process.platform === 'darwin') execFile('open', ['-R', path]);
+  else if (process.platform === 'win32') execFile('explorer', [`/select,${path}`]);
+  else execFile('xdg-open', [join(path, '..')]);
+  return { ok: true };
+});
+
+app.post<{ Body: { t?: number; format?: string } }>('/api/cover', async (req) => {
+  const p = requireProject();
+  const format = req.body?.format;
+  if (!isFormatId(format)) throw Object.assign(new Error('Format inconnu.'), { statusCode: 400 });
+  return { file: await renderCover(p, Number(req.body?.t) || 0, format) };
+});
+
+/** Logo du projet (pour le titre d'ouverture dans l'aperçu). */
+app.get('/media/logo', async (_req, reply) => {
+  const p = requireProject();
+  if (!p.project.logo) return reply.code(404).send({ error: 'Pas de logo.' });
+  return reply.sendFile(p.project.logo, p.folder);
 });
 
 app.get<{ Params: { id: string } }>('/media/proxy/:id', async (req, reply) => {

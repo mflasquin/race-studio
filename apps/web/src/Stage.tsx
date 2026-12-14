@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent, type ReactNode } from 'react';
 import {
   drawOverlay,
+  drawTitle,
   FORMATS,
   OVERLAY_FONT_FAMILY,
   OVERLAY_FONT_WEIGHTS,
@@ -8,6 +9,7 @@ import {
   type Ctx2D,
   type FormatId,
   type Metrics,
+  type TitleCard,
   type Track,
   type WidgetBox,
 } from '@race-studio/core';
@@ -19,6 +21,10 @@ interface Props {
   metrics?: Metrics;
   editing: boolean;
   onBoxesChange: (boxes: WidgetBox[]) => void;
+  /** Titre d'ouverture et instant du montage (absent hors du montage). */
+  title?: TitleCard;
+  titleT?: number;
+  logo?: HTMLImageElement;
   /** La vidéo (ou le message d'attente), recadrée au format. */
   children: ReactNode;
 }
@@ -27,7 +33,7 @@ interface Props {
 const fontsLoaded = Promise.all(OVERLAY_FONT_WEIGHTS.map((w) => document.fonts.load(`${w} 20px "${OVERLAY_FONT_FAMILY}"`)));
 
 /** Image au format d'export : la vidéo, les widgets par-dessus, et les poignées de placement. */
-export function Stage({ format, boxes, track, metrics, editing, onBoxesChange, children }: Props) {
+export function Stage({ format, boxes, track, metrics, editing, onBoxesChange, children, title, titleT, logo }: Props) {
   const outerRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [size, setSize] = useState({ w: 0, h: 0 });
@@ -68,7 +74,9 @@ export function Stage({ format, boxes, track, metrics, editing, onBoxesChange, c
     const ctx = canvas.getContext('2d')!;
     ctx.clearRect(0, 0, w, h);
     if (track && metrics && fontsReady) drawOverlay(ctx as unknown as Ctx2D, w, h, boxes, track, metrics);
-  }, [size, track, metrics, boxes, fontsReady]);
+    if (fontsReady && titleT !== undefined)
+      drawTitle(ctx as unknown as Ctx2D, w, h, titleT, title, logo && logo.naturalWidth ? { img: logo, width: logo.naturalWidth, height: logo.naturalHeight } : undefined);
+  }, [size, track, metrics, boxes, fontsReady, title, titleT, logo]);
 
   return (
     <div className="stage-outer" ref={outerRef}>

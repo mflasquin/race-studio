@@ -34,6 +34,8 @@ export interface Ctx2D {
   fillText(text: string, x: number, y: number): void;
   measureText(text: string): { width: number };
   clearRect(x: number, y: number, w: number, h: number): void;
+  fillRect(x: number, y: number, w: number, h: number): void;
+  drawImage(img: never, x: number, y: number, w: number, h: number): void;
 }
 
 /** Police fournie avec l'appli (@fontsource/barlow-condensed), chargée des deux côtés. */
@@ -298,4 +300,79 @@ function map(ctx: Ctx2D, r: Rect, track: Track, m: Metrics): void {
   const first = Array.from(track.lat).findIndex((v) => !Number.isNaN(v));
   if (first >= 0) dot(ctx, X(track.lon[first]!), Y(track.lat[first]!), Math.max(2, size * 0.022), COLORS.start);
   if (m.lat !== undefined && m.lon !== undefined) dot(ctx, X(m.lon), Y(m.lat), Math.max(3, size * 0.03), COLORS.accent);
+}
+
+export interface TitleCard {
+  /** Texte principal (ex. le nom de la course). */
+  text: string;
+  /** Deuxième ligne (ex. la date, la distance). */
+  sub?: string;
+  /** Durée d'affichage en secondes (4 par défaut). */
+  duration?: number;
+}
+
+export const TITLE_DEFAULT_S = 4;
+
+/** Opacité du titre à l'instant t du montage (fondu d'entrée 0,6 s, de sortie 0,8 s). */
+export function titleAlpha(title: TitleCard | undefined, t: number): number {
+  if (!title?.text.trim()) return 0;
+  const d = title.duration ?? TITLE_DEFAULT_S;
+  if (t < 0 || t > d) return 0;
+  return Math.min(1, t / 0.6, (d - t) / 0.8);
+}
+
+/**
+ * Titre d'ouverture : logo (facultatif), texte et deuxième ligne, au centre, avec fondu et léger glissement.
+ * `logo` : image déjà chargée (navigateur ou serveur) et sa taille.
+ */
+export function drawTitle(
+  ctx: Ctx2D,
+  width: number,
+  height: number,
+  t: number,
+  title: TitleCard | undefined,
+  logo?: { img: unknown; width: number; height: number },
+): void {
+  const alpha = titleAlpha(title, t);
+  if (!title || alpha <= 0) return;
+  const s = Math.min(width, height);
+  const rise = (1 - Math.min(1, t / 0.6)) * s * 0.03;
+  ctx.save();
+  ctx.globalAlpha = alpha;
+  // Voile sombre pour la lisibilité.
+  ctx.fillStyle = 'rgba(0, 0, 0, 0.35)';
+  ctx.fillRect(0, 0, width, height);
+
+  const textSize = s * 0.11;
+  const subSize = s * 0.05;
+  const logoH = logo ? s * 0.2 : 0;
+  const gap = s * 0.03;
+  const blockH = logoH + (logo ? gap : 0) + textSize + (title.sub ? gap * 0.6 + subSize : 0);
+  let y = height / 2 - blockH / 2 + rise;
+
+  ctx.shadowColor = 'rgba(0, 0, 0, 0.6)';
+  ctx.shadowBlur = s * 0.02;
+  if (logo) {
+    const w = (logo.width / logo.height) * logoH;
+    ctx.drawImage(logo.img as never, width / 2 - w / 2, y, w, logoH);
+    y += logoH + gap;
+  }
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'top';
+  ctx.fillStyle = COLORS.value;
+  ctx.font = font(700, textSize);
+  ctx.fillText(title.text.toUpperCase(), width / 2, y);
+  y += textSize + gap * 0.3;
+  // Trait orange sous le titre.
+  const bar = Math.min(ctx.measureText(title.text.toUpperCase()).width, width * 0.8) * 0.35;
+  ctx.shadowBlur = 0;
+  ctx.fillStyle = COLORS.accent;
+  ctx.fillRect(width / 2 - bar / 2, y, bar, Math.max(2, s * 0.006));
+  if (title.sub) {
+    y += gap * 0.6;
+    ctx.fillStyle = COLORS.unit;
+    ctx.font = font(500, subSize);
+    ctx.fillText(title.sub, width / 2, y);
+  }
+  ctx.restore();
 }

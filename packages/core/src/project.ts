@@ -3,6 +3,8 @@
 
 import { normalizeSegments, type Segment } from './segments.ts';
 import { resolveMix, type MixSettings } from './audio.ts';
+import type { TitleCard } from './draw.ts';
+import { PRESET_IDS, resolveExportSettings, type ExportSettings, type PresetId } from './export.ts';
 import { FORMAT_IDS, isFormatId, resolveLayout, type FormatId, type Layouts } from './layout.ts';
 
 export const PROJECT_FILE_NAME = 'race-studio.json';
@@ -21,6 +23,15 @@ export interface ProjectMusic {
   file: string;
   /** Volume propre à cette musique (1 = normal, absent), jusqu'à 2. */
   volume?: number;
+}
+
+export interface ExportPrefs {
+  presets: PresetId[];
+  /** Réglages « Personnalisé », s'il est coché. */
+  custom?: ExportSettings;
+  overlay: boolean;
+  music: boolean;
+  title: boolean;
 }
 
 export interface SyncSettings {
@@ -43,6 +54,10 @@ export interface Project {
   musics?: ProjectMusic[];
   /** Réglages du mélange (absent = défaut 70/30, son des rushs égalisé). */
   mix?: MixSettings;
+  /** Titre d'ouverture (absent ou texte vide = pas de titre). */
+  title?: TitleCard;
+  /** Derniers choix de l'onglet Export. */
+  exportPrefs?: ExportPrefs;
   logo?: string;
   sync: SyncSettings;
   /** Placement des widgets, par format d'export (absent = mise en page par défaut). */
@@ -129,6 +144,23 @@ export function normalizeProject(raw: unknown, fallbackName: string): Project {
     return [typeof m === 'object' && Number.isFinite(vol) && vol !== 1 ? { file, volume: Math.min(2, Math.max(0, vol)) } : { file }];
   });
   if (r.mix && typeof r.mix === 'object') project.mix = resolveMix(r.mix as Partial<MixSettings>);
+  const t = r.title as Partial<TitleCard> | undefined;
+  if (t && typeof t.text === 'string') {
+    project.title = { text: t.text };
+    if (typeof t.sub === 'string' && t.sub) project.title.sub = t.sub;
+    const d = Number(t.duration);
+    if (t.duration !== undefined && Number.isFinite(d)) project.title.duration = Math.min(15, Math.max(1, d));
+  }
+  const e = r.exportPrefs as Partial<ExportPrefs> | undefined;
+  if (e && typeof e === 'object') {
+    project.exportPrefs = {
+      presets: Array.isArray(e.presets) ? e.presets.filter((x): x is PresetId => PRESET_IDS.includes(x as PresetId)) : [],
+      overlay: e.overlay !== false,
+      music: e.music !== false,
+      title: e.title !== false,
+    };
+    if (e.custom && typeof e.custom === 'object') project.exportPrefs.custom = resolveExportSettings(e.custom);
+  }
   for (const key of ['fit', 'logo'] as const) {
     if (typeof r[key] === 'string' && r[key]) project[key] = r[key] as string;
   }

@@ -33,6 +33,34 @@ export function runFfmpeg(args: string[], opts: { capture?: boolean; onStart?: (
   });
 }
 
+/** Lance ffmpeg avec toutes ses entrées/sorties en tubes ; il est arrêté si le serveur s'éteint. */
+export function spawnFfmpeg(args: string[]): ChildProcess {
+  const p = spawn('ffmpeg', ['-hide_banner', '-v', 'error', ...args], { stdio: ['pipe', 'pipe', 'pipe'] });
+  running.add(p);
+  p.on('close', () => running.delete(p));
+  return p;
+}
+
+/** Options d'encodage vidéo selon l'encodeur disponible. */
+export async function videoEncoderArgs(codec: 'h264' | 'hevc', bitrateMbps: number): Promise<string[]> {
+  const enc = await detectEncoders();
+  const name = codec === 'hevc' ? enc.hevc : enc.h264;
+  const rate = ['-b:v', `${bitrateMbps}M`];
+  const args = ['-c:v', name, ...rate];
+  if (name.endsWith('_videotoolbox')) args.push(...(codec === 'h264' ? ['-profile:v', 'high'] : []), '-allow_sw', '1');
+  else if (name.endsWith('_nvenc')) args.push('-preset', 'p5', '-maxrate', `${Math.round(bitrateMbps * 1.5)}M`, '-bufsize', `${bitrateMbps * 2}M`);
+  else args.push('-preset', 'medium', '-maxrate', `${Math.round(bitrateMbps * 1.5)}M`, '-bufsize', `${bitrateMbps * 2}M`);
+  // HEVC lisible par QuickTime / iPhone.
+  if (codec === 'hevc') args.push('-tag:v', 'hvc1');
+  return args;
+}
+
+/** Décodage matériel des rushs quand il existe (Mac). */
+export async function decodeArgs(): Promise<string[]> {
+  const enc = await detectEncoders();
+  return enc.h264 === 'h264_videotoolbox' ? ['-hwaccel', 'videotoolbox'] : enc.h264 === 'h264_nvenc' ? ['-hwaccel', 'cuda'] : [];
+}
+
 export interface Encoders {
   h264: string;
   hevc: string;

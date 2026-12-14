@@ -50,6 +50,8 @@ export interface MixSource {
   clips: Record<string, { path: string; hasAudio: boolean }>;
   musics: { path: string; duration: number; volume: number }[];
   mix: MixSettings;
+  /** Numéro de la première entrée ffmpeg (quand l'image en utilise déjà). */
+  firstInput?: number;
 }
 
 export interface MixGraph {
@@ -70,7 +72,7 @@ export function buildMixGraph(src: MixSource): MixGraph | undefined {
   const total = segs.reduce((a, s) => a + segmentDuration(s), 0);
   const inputs: string[] = [];
   const chains: string[] = [];
-  let k = 0;
+  let k = src.firstInput ?? 0;
   const fmt = `aresample=${RATE},aformat=sample_fmts=fltp:channel_layouts=stereo`;
 
   // Son original : chaque morceau lu à sa place dans son rush, ajusté pile à sa durée.

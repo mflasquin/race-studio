@@ -19,6 +19,8 @@ export interface Segment {
   volume?: number;
   /** Baisser la musique pendant ce morceau (pour entendre le son original). */
   duck?: boolean;
+  /** Centre du cadrage quand le rush est rogné pour le format (0–1 ; 0,5 = centré). */
+  frame?: { x?: number; y?: number };
 }
 
 /** Durée minimale d'un extrait (en dessous, ce n'est plus lisible). */
@@ -177,6 +179,14 @@ export function normalizeSegments(raw: unknown, clipDurations: Record<string, nu
     const vol = Number(r.volume);
     if (r.volume !== undefined && Number.isFinite(vol) && vol !== 1) s.volume = Math.min(2, Math.max(0, Math.round(vol * 100) / 100));
     if (r.duck === true) s.duck = true;
+    if (r.frame && typeof r.frame === 'object') {
+      const f: { x?: number; y?: number } = {};
+      for (const k of ['x', 'y'] as const) {
+        const v = Number(r.frame[k]);
+        if (r.frame[k] !== undefined && Number.isFinite(v) && Math.abs(v - 0.5) > 0.001) f[k] = Math.min(1, Math.max(0, Math.round(v * 1000) / 1000));
+      }
+      if (f.x !== undefined || f.y !== undefined) s.frame = f;
+    }
     out.push(s);
   }
   return out;

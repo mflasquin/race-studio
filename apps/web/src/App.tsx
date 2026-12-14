@@ -6,6 +6,12 @@ import { Editor } from './Editor.tsx';
 export function App() {
   const [view, setView] = useState<ProjectView>();
   const [checked, setChecked] = useState(false);
+  // Change à chaque rechargement : l'éditeur repart alors de l'état du serveur.
+  const [loadId, setLoadId] = useState(0);
+  const load = (v: ProjectView | null) => {
+    setView(v ?? undefined);
+    setLoadId((n) => n + 1);
+  };
 
   // Si le serveur a déjà un projet ouvert, on y retourne directement.
   useEffect(() => {
@@ -18,5 +24,13 @@ export function App() {
 
   if (!checked) return null;
   if (!view) return <OpenScreen onOpened={setView} />;
-  return <Editor key={view.folder} view={view} onClose={() => setView(undefined)} onReload={() => api.open(view.folder).then(setView)} />;
+  return (
+    <Editor
+      key={`${view.folder}#${loadId}`}
+      view={view}
+      onClose={() => setView(undefined)}
+      onReload={() => api.open(view.folder).then(load)}
+      onStale={() => void api.current().then(load)}
+    />
+  );
 }

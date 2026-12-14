@@ -41,6 +41,8 @@ export interface OpenProject {
   /** Fichiers audio du dossier et leur durée (les musiques possibles). */
   audio: AudioFile[];
   warnings: string[];
+  /** Numéro de version, +1 à chaque enregistrement (pour refuser un enregistrement fait sur une version périmée). */
+  rev: number;
 }
 
 /** Écrit un JSON de façon sûre (fichier temporaire puis renommage). */
@@ -127,7 +129,7 @@ export async function openProject(folderInput: string): Promise<OpenProject> {
 
   await writeJson(projectPath, project);
   await rememberRecent(folder);
-  return { folder, project, clips, activity, track: activity && buildTrack(activity), audio, warnings };
+  return { folder, project, clips, activity, track: activity && buildTrack(activity), audio, warnings, rev: 0 };
 }
 
 /** Extraits valides pour les rushs présents, triés si le verrou chronologique est mis. */
@@ -149,9 +151,12 @@ export async function saveProject(open: OpenProject, raw: unknown): Promise<Proj
     chronoLock: next.chronoLock,
     musics: keepKnownMusics(next.musics, open.audio),
     mix: next.mix,
+    title: next.title,
+    exportPrefs: next.exportPrefs,
   };
   open.project.segments = cleanSegments({ ...open.project, segments: next.segments }, open.clips);
   await writeJson(join(open.folder, PROJECT_FILE_NAME), open.project);
+  open.rev++;
   return open.project;
 }
 

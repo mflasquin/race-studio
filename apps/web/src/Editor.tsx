@@ -3,6 +3,8 @@ import {
   adjustToDuration,
   buildTrack,
   clipTimeToUtc,
+  cropAxis,
+  segmentFrame,
   duplicateSegment,
   defaultLayout,
   FORMAT_IDS,
@@ -34,24 +36,28 @@ import {
   type Segment,
   type WidgetBox,
 } from '@race-studio/core';
-import { api, type Peaks, type ProjectView } from './api.ts';
+import { api, HttpError, type Peaks, type ProjectView } from './api.ts';
 import { Stage } from './Stage.tsx';
 import { Timeline, type ThumbInfo } from './Timeline.tsx';
 import { MontagePanel } from './MontagePanel.tsx';
 import { MontageTimeline } from './MontageTimeline.tsx';
+import { ExportPanel } from './ExportPanel.tsx';
 
 interface Props {
   view: ProjectView;
   onClose: () => void;
   onReload: () => Promise<void>;
+  /** Le projet a été modifié ailleurs (autre onglet) : on recharge sa dernière version. */
+  onStale: () => void;
 }
 
-type Tab = 'montage' | 'widgets' | 'calage' | 'infos';
+type Tab = 'montage' | 'widgets' | 'export' | 'calage' | 'infos';
 type Mode = 'rushes' | 'montage';
 
 const TABS: { id: Tab; label: string }[] = [
   { id: 'montage', label: 'Montage' },
   { id: 'widgets', label: 'Widgets' },
+  { id: 'export', label: 'Export' },
   { id: 'calage', label: 'Calage' },
   { id: 'infos', label: 'Infos' },
 ];
@@ -60,7 +66,7 @@ const timeFmt = new Intl.DateTimeFormat('fr-FR', { hour: '2-digit', minute: '2-d
 const utcTimeFmt = new Intl.DateTimeFormat('fr-FR', { hour: '2-digit', minute: '2-digit', second: '2-digit', timeZone: 'UTC' });
 const dateFmt = new Intl.DateTimeFormat('fr-FR', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
 
-export function Editor({ view, onClose, onReload }: Props) {
+export function Editor({ view, onClose, onReload, onStale }: Props) {
   const { clips } = view;
   const [project, setProject] = useState<Project>(view.project);
   const [activity, setActivity] = useState<Activity>();
@@ -219,6 +225,7 @@ export function Editor({ view, onClose, onReload }: Props) {
 
   // Enregistrement du projet, un peu après la dernière modification.
   const firstSave = useRef(true);
+  const rev = useRef(view.rev);
   useEffect(() => {
     if (firstSave.current) {
       firstSave.current = false;
@@ -226,15 +233,19 @@ export function Editor({ view, onClose, onReload }: Props) {
     }
     const t = setTimeout(() => {
       api
-        .save(project)
-        .then(() => {
+        .save(project, rev.current)
+        .then((r) => {
+          rev.current = r.rev;
           // Le son n'est refait que si un réglage qui le touche a changé.
           if (lastSoundKey.current !== soundKey) {
             lastSoundKey.current = soundKey;
             void refreshMix();
           }
         })
-        .catch(() => flash("L'enregistrement a échoué."));
+        .catch((e: unknown) => {
+          if (e instanceof HttpError && e.status === 409) onStale();
+          else flash("L'enregistrement a échoué.");
+        });
     }, 400);
     return () => clearTimeout(t);
   }, [project]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -592,6 +603,27 @@ export function Editor({ view, onClose, onReload }: Props) {
     window.open(`/api/check-frame.png?${q}`, '_blank');
   }
 
+  // Cadrage du morceau affiché quand le format rogne le rush (ex. rush paysage en vertical).
+  const fmt = FORMATS[format];
+  const axis = curSeg && clip ? cropAxis(clip.width, clip.height, fmt.width, fmt.height) : undefined;
+  const frame = curSeg ? segmentFrame(curSeg) : { x: 0.5, y: 0.5 };
+  const setFrame = (v: number) => {
+    if (!curSeg || !axis) return;
+    setProject((p) => ({
+      ...p,
+      segments: (p.segments ?? []).map((s) => (s.id === curSeg.id ? { ...s, frame: { ...s.frame, [axis]: Math.round(v * 1000) / 1000 } } : s)),
+    }));
+  };
+
+  // Logo du titre d'ouverture, pour l'aperçu.
+  const [logo, setLogo] = useState<HTMLImageElement>();
+  useEffect(() => {
+    if (!project.logo) return setLogo(undefined);
+    const img = new Image();
+    img.onload = () => setLogo(img);
+    img.src = api.logoUrl;
+  }, [project.logo]);
+
   const proxyState = clip ? proxies[clip.id] : undefined;
   const readyCount = Object.values(proxies).filter((s) => s.status === 'ready').length;
 
@@ -611,7 +643,17 @@ export function Editor({ view, onClose, onReload }: Props) {
       </header>
 
       <section className="stage">
-        <Stage format={format} boxes={boxes} track={track} metrics={metrics} editing={editing} onBoxesChange={setBoxes}>
+        <Stage
+          format={format}
+          boxes={boxes}
+          track={track}
+          metrics={metrics}
+          editing={editing}
+          onBoxesChange={setBoxes}
+          title={project.title}
+          titleT={mode === 'montage' ? montageTime : undefined}
+          logo={logo}
+        >
           {clip && ready ? (
             <video
               key={clip.id}
@@ -627,6 +669,7 @@ export function Editor({ view, onClose, onReload }: Props) {
               onEnded={onEnded}
               onClick={togglePlay}
               muted={mode === 'montage'}
+              style={{ objectPosition: `${frame.x * 100}% ${frame.y * 100}%` }}
               preload="auto"
             />
           ) : (
@@ -665,6 +708,12 @@ export function Editor({ view, onClose, onReload }: Props) {
           <button onClick={markOutHere} title="Fin de l'extrait (O)" disabled={markIn === undefined}>
             Fin <kbd>O</kbd> ]
           </button>
+          {axis && (
+            <label className="framing" title="Cadrage de ce morceau dans le format (double-clic : centré)" onDoubleClick={() => setFrame(0.5)}>
+              Cadrage {axis === 'x' ? '↔' : '↕'}
+              <input type="range" min={0} max={1000} value={Math.round(frame[axis] * 1000)} onChange={(e) => setFrame(Number(e.target.value) / 1000)} />
+            </label>
+          )}
           <button onClick={cutHere} title="Couper l'extrait en deux ici (S)">
             ✂ Couper <kbd>S</kbd>
           </button>
@@ -784,6 +833,20 @@ export function Editor({ view, onClose, onReload }: Props) {
             <button className="link small" onClick={openCheckFrame} disabled={!clip}>
               Voir l'image d'export à cet instant
             </button>
+          </section>
+        )}
+
+        {tab === 'export' && (
+          <section className="panel">
+            <ExportPanel
+              project={project}
+              setProject={setProject}
+              duration={montageTotal}
+              hasTrack={!!track}
+              hasMusic={musics.list.length > 0}
+              montageTime={montageTime}
+              previewFormat={format}
+            />
           </section>
         )}
 

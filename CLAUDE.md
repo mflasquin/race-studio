@@ -34,5 +34,7 @@ L'utilisateur parle français : répondre en français, simplement, sans jargon.
 - Musiques : `musics` du projet, jouées à la suite avec un fondu enchaîné de 2 s ; la durée visée du montage est leur durée totale.
 - Mix par défaut : 70 % musique / 30 % son original. Son original `loudnorm I=-24 TP=-4 LRA=11`, musique avec fondus (0,5 s entrée / 3 s sortie), `amix normalize=0` puis `alimiter` 0,95. Recette unique dans `core/audio.ts` (`buildMixGraph`) : l'aperçu (depuis les copies d'aperçu) et l'export (depuis les originaux) l'utilisent tous les deux.
 - Encodeur choisi automatiquement : VideoToolbox sur Mac (M2 Pro), NVENC sur PC, sinon libx264/libx265.
+- Export (`core/export.ts`, `apps/server/src/export.ts`) : image depuis les rushs originaux recadrés (`segments[].frame`), widgets et titre dessinés par `core/draw.ts` côté serveur et posés par ffmpeg, son par `buildMixGraph`. Sorties dans `<dossier>/exports/`.
+- Enregistrement du projet : en-tête `x-project-rev` ; le serveur refuse (409) une version périmée. Un script peut faire un PUT sans cet en-tête.
 - Claude cale les extraits en modifiant le fichier projet JSON (avec planches d'images horodatées toutes les 5 s + résumé du .fit) ; une relecture humaine reste nécessaire.
 - Pas de PowerShell, Python ni Tauri : tout en TypeScript. Les scripts PowerShell du skill race-overlay servent de recette.
