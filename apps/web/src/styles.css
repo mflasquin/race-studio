@@ -182,7 +182,7 @@ kbd {
   border: 1px solid var(--line);
   border-radius: 6px;
 }
-.timeline-inner { position: relative; height: 150px; cursor: pointer; user-select: none; touch-action: none; }
+.timeline-inner { position: relative; height: 122px; cursor: pointer; user-select: none; touch-action: none; }
 .tl-ruler { position: absolute; top: 0; left: 0; right: 0; height: 18px; border-bottom: 1px solid var(--line); }
 .tl-tick { position: absolute; top: 2px; font-size: 10px; color: var(--muted); padding-left: 3px; border-left: 1px solid var(--line); white-space: nowrap; }
 .tl-thumbs { position: absolute; top: 20px; left: 0; right: 0; height: 56px; }
@@ -199,9 +199,7 @@ kbd {
   color: #ddd;
   pointer-events: none;
 }
-.tl-alt { position: absolute; top: 78px; left: 0; pointer-events: none; }
-.tl-alt path { fill: none; stroke: rgba(245, 169, 63, 0.85); stroke-width: 1.5; }
-.tl-segments { position: absolute; top: 110px; left: 0; right: 0; height: 32px; }
+.tl-segments { position: absolute; top: 82px; left: 0; right: 0; height: 32px; }
 .tl-seg {
   position: absolute;
   top: 0;

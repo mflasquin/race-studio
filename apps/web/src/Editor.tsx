@@ -512,8 +512,6 @@ export function Editor({ view, onClose, onReload }: Props) {
           position={position}
           playing={playing}
           thumbs={thumbs}
-          track={track}
-          offsetSec={offsetSec}
           segments={segments}
           overlapping={overlapping}
           selectedId={selectedId}

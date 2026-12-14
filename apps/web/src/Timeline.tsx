@@ -1,11 +1,9 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent, type WheelEvent } from 'react';
 import {
-  clipTimeToUtc,
   formatDuration,
   MIN_SEGMENT_S,
   type ClipInfo,
   type Segment,
-  type Track,
 } from '@race-studio/core';
 import { api } from './api.ts';
 
@@ -23,8 +21,6 @@ interface Props {
   position: number;
   playing: boolean;
   thumbs: Record<string, ThumbInfo>;
-  track?: Track;
-  offsetSec: number;
   segments: Segment[];
   overlapping: Set<string>;
   selectedId?: string;
@@ -47,9 +43,9 @@ interface Drag {
   moved: boolean;
 }
 
-/** Frise des rushs : règle, vignettes, altitude, extraits. Zoom : boutons ou Ctrl/Cmd + molette. */
+/** Frise des rushs : règle, vignettes, extraits. Zoom : boutons ou Ctrl/Cmd + molette. */
 export function Timeline(props: Props) {
-  const { clips, starts, total, position, playing, thumbs, track, offsetSec, segments, overlapping, selectedId, markIn } = props;
+  const { clips, starts, total, position, playing, thumbs, segments, overlapping, selectedId, markIn } = props;
   const scrollRef = useRef<HTMLDivElement>(null);
   const [viewW, setViewW] = useState(800);
   const [pps, setPps] = useState(0); // pixels par seconde ; 0 = tout voir
@@ -161,31 +157,6 @@ export function Timeline(props: Props) {
   const tick = TICKS.find((t) => t * k >= 70) ?? 1200;
   const ticks = useMemo(() => Array.from({ length: Math.floor(total / tick) + 1 }, (_, i) => i * tick), [total, tick]);
 
-  // Courbe d'altitude sous les vignettes (là où la montre couvre la vidéo).
-  const altPath = useMemo(() => {
-    if (!track?.hasAlt) return '';
-    const span = Math.max(1, track.altMax - track.altMin);
-    const step = Math.max(0.5, 3 / k);
-    let d = '';
-    clips.forEach((c, ci) => {
-      if (c.creationMs === undefined) return;
-      let pen = false;
-      for (let t = 0; t <= c.duration; t += step) {
-        const pos = (clipTimeToUtc(c.creationMs, t, offsetSec) - track.startMs) / 1000;
-        const a = pos >= 0 && pos <= track.length - 1 ? track.alt[Math.floor(pos)]! : Number.NaN;
-        if (Number.isNaN(a)) {
-          pen = false;
-          continue;
-        }
-        const px = x(starts[ci]! + t).toFixed(1);
-        const py = (26 - ((a - track.altMin) / span) * 22).toFixed(1);
-        d += `${pen ? 'L' : 'M'}${px} ${py} `;
-        pen = true;
-      }
-    });
-    return d;
-  }, [track, clips, starts, offsetSec, k]);
-
   const segIndex = new Map(segments.map((s, i) => [s.id, i + 1]));
 
   return (
@@ -217,10 +188,6 @@ export function Timeline(props: Props) {
               <ClipThumbs key={c.id} clip={c} left={x(starts[i]!)} k={k} info={thumbs[c.id]} />
             ))}
           </div>
-
-          <svg className="tl-alt" width={width} height={28}>
-            <path d={altPath} />
-          </svg>
 
           <div className="tl-segments">
             {segments.map((s) => {
