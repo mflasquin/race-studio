@@ -1,0 +1,32 @@
+# race-studio
+
+Logiciel perso pour monter des vidéos de course avec les données de la montre (Garmin .fit) : overlay de widgets, découpe des extraits, mix musique + son original, export multi-formats, aide de Claude pour caler les extraits.
+
+Contexte complet et décisions : `docs/REPRISE.md`. Feuille de route : `docs/PLAN.md`.
+L'utilisateur parle français : répondre en français, simplement, sans jargon.
+
+## Commandes
+
+- `nvm use` : passer à Node 26 (`.nvmrc`)
+- `npm install` : installer
+- `npm run dev` : serveur (http://127.0.0.1:4300) + interface (http://localhost:5173)
+- `npm run typecheck` : vérifier les types des trois paquets
+
+## Organisation
+
+- `apps/web` : interface React + Vite (TypeScript). Appelle le serveur via `/api` (proxy Vite).
+- `apps/server` : serveur Node (Fastify, lancé avec tsx). Lit les fichiers, fait les copies d'aperçu, lance ffmpeg.
+- `packages/core` : code partagé aperçu/export : lecture .fit (`@garmin/fitsdk`), calcul des widgets, génération de l'overlay. Un seul code de dessin des widgets pour l'aperçu et l'export.
+
+## Règles importantes
+
+- Aucune donnée de course dans la repo (vidéos, audio, .fit, exports, copies d'aperçu) : tout passe par `.gitignore`.
+- Aperçu sur des copies 720p H.264 ; l'export repart toujours des originaux.
+- Sortie ffmpeg : toujours un `-r` explicite (ex. `-r 60000/1001`), sinon le débit double.
+- Vitesse km/h lissée par une moyenne sur une fenêtre centrée ±4 s.
+- Calage caméra/montre par un décalage en secondes (`OffsetSec`), propre à chaque projet.
+- Extraits : chronologie respectée par défaut (verrou), 2-3 s avant le départ, pas deux fois la même montée, peu de rushs recadrés, garder le passage sous l'arche d'arrivée. Un extrait « bouche-trou » peut absorber le reste pour tomber pile sur la durée de la musique.
+- Mix par défaut : 70 % musique / 30 % son original. Son original `loudnorm I=-24 TP=-4 LRA=11`, musique avec fondus (0,5 s entrée / 3 s sortie), `amix normalize=0` puis `alimiter` 0,95. L'aperçu audio doit être identique à l'export.
+- Encodeur choisi automatiquement : VideoToolbox sur Mac (M2 Pro), NVENC sur PC, sinon libx264/libx265.
+- Claude cale les extraits en modifiant le fichier projet JSON (avec planches d'images horodatées toutes les 5 s + résumé du .fit) ; une relecture humaine reste nécessaire.
+- Pas de PowerShell, Python ni Tauri : tout en TypeScript. Les scripts PowerShell du skill race-overlay servent de recette.

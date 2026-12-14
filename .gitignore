@@ -1,0 +1,50 @@
+# Dépendances et builds
+node_modules/
+dist/
+*.tsbuildinfo
+.vite/
+
+# Aucune donnée de course dans la repo
+# - vidéos
+*.mp4
+*.MP4
+*.mov
+*.MOV
+*.m4v
+*.mkv
+*.avi
+*.mts
+*.MTS
+*.webm
+*.LRF
+*.lrf
+# - audio
+*.mp3
+*.wav
+*.m4a
+*.aac
+*.flac
+*.ogg
+# - données montre
+*.fit
+*.FIT
+*.gpx
+*.tcx
+# - overlays générés
+*.ass
+
+# Dossiers de travail : projets, copies d'aperçu, exports, planches pour Claude
+data/
+projects/
+previews/
+proxies/
+exports/
+cache/
+.cache/
+
+# Divers
+.DS_Store
+.env
+.env.*
+*.log
+.claude/settings.local.json
