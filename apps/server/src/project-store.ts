@@ -1,0 +1,135 @@
+import { mkdir, readdir, readFile, writeFile, rename } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import { basename, join, resolve } from 'node:path';
+import { homedir } from 'node:os';
+import {
+  clipIdFromFile,
+  emptyProject,
+  normalizeProject,
+  parseFit,
+  PROJECT_FILE_NAME,
+  WORK_DIR_NAME,
+  type Activity,
+  type ClipInfo,
+  type Project,
+} from '@race-studio/core';
+import { probeClip } from './ffmpeg.ts';
+
+const VIDEO_EXT = /\.(mp4|mov|m4v|mkv|mts)$/i;
+const AUDIO_EXT = /\.(mp3|m4a|aac|wav|flac|ogg)$/i;
+const IMAGE_EXT = /\.(png|jpe?g|webp|svg)$/i;
+const FIT_EXT = /\.fit$/i;
+
+/** Projet ouvert en mémoire. */
+export interface OpenProject {
+  folder: string;
+  project: Project;
+  clips: ClipInfo[];
+  activity?: Activity;
+  warnings: string[];
+}
+
+/** Écrit un JSON de façon sûre (fichier temporaire puis renommage). */
+async function writeJson(path: string, data: unknown): Promise<void> {
+  const tmp = `${path}.tmp`;
+  await writeFile(tmp, `${JSON.stringify(data, null, 2)}\n`);
+  await rename(tmp, path);
+}
+
+/** Crée un projet à partir du contenu d'un dossier de course. */
+async function scanFolder(folder: string): Promise<Project> {
+  const names = (await readdir(folder)).filter((n) => !n.startsWith('.'));
+  const project = emptyProject(basename(folder));
+
+  // Un rush recadré "X_16-9.MP4" remplace l'original "X.MP4".
+  const videos = names.filter((n) => VIDEO_EXT.test(n));
+  const cropped = new Set(videos.filter((n) => /_16-9\.[^.]+$/i.test(n)).map((n) => n.replace(/_16-9(\.[^.]+)$/i, '$1').toLowerCase()));
+  project.clips = videos
+    .filter((n) => !cropped.has(n.toLowerCase()))
+    .sort()
+    .map((file) => ({ id: clipIdFromFile(file), file }));
+
+  project.fit = names.find((n) => FIT_EXT.test(n));
+  project.music = names.find((n) => AUDIO_EXT.test(n));
+  project.logo = names.find((n) => IMAGE_EXT.test(n));
+  return project;
+}
+
+export async function openProject(folderInput: string): Promise<OpenProject> {
+  const folder = resolve(folderInput.replace(/^~(?=$|\/)/, homedir()));
+  if (!existsSync(folder)) throw new Error(`Dossier introuvable : ${folder}`);
+  const projectPath = join(folder, PROJECT_FILE_NAME);
+
+  let project: Project;
+  if (existsSync(projectPath)) {
+    project = normalizeProject(JSON.parse(await readFile(projectPath, 'utf8')), basename(folder));
+  } else {
+    project = await scanFolder(folder);
+  }
+
+  const warnings: string[] = [];
+  const clips: ClipInfo[] = [];
+  for (const c of project.clips) {
+    const path = join(folder, c.file);
+    if (!existsSync(path)) {
+      warnings.push(`Rush introuvable : ${c.file}`);
+      continue;
+    }
+    try {
+      clips.push(await probeClip(path, c.id, c.file));
+    } catch (e) {
+      warnings.push(`${c.file} : ${(e as Error).message}`);
+    }
+  }
+  // Ordre chronologique selon l'horloge de la caméra.
+  clips.sort((a, b) => (a.creationMs ?? 0) - (b.creationMs ?? 0) || a.file.localeCompare(b.file));
+  project.clips = clips.map(({ id, file }) => ({ id, file }));
+
+  let activity: Activity | undefined;
+  if (project.fit) {
+    try {
+      activity = parseFit(new Uint8Array(await readFile(join(folder, project.fit))));
+    } catch (e) {
+      warnings.push(`${project.fit} : ${(e as Error).message}`);
+    }
+  } else {
+    warnings.push('Aucun fichier .fit dans le dossier.');
+  }
+
+  for (const c of clips) if (c.portrait) warnings.push(`${c.file} a été filmé en portrait (recadrage prévu plus tard).`);
+
+  await writeJson(projectPath, project);
+  await rememberRecent(folder);
+  return { folder, project, clips, activity, warnings };
+}
+
+export async function saveProject(open: OpenProject, raw: unknown): Promise<Project> {
+  const next = normalizeProject(raw, open.project.name);
+  // Les rushs restent ceux du dossier : on ne garde que les réglages modifiables ici.
+  open.project = { ...open.project, name: next.name, sync: next.sync };
+  await writeJson(join(open.folder, PROJECT_FILE_NAME), open.project);
+  return open.project;
+}
+
+export function workDir(folder: string): string {
+  return join(folder, WORK_DIR_NAME);
+}
+
+// --- Projets récents (dans ~/.race-studio, hors de la repo) ---
+
+const RECENT_PATH = join(homedir(), '.race-studio', 'recent.json');
+
+export async function listRecent(): Promise<string[]> {
+  try {
+    const list = JSON.parse(await readFile(RECENT_PATH, 'utf8')) as string[];
+    return list.filter((f) => existsSync(f));
+  } catch {
+    return [];
+  }
+}
+
+async function rememberRecent(folder: string): Promise<void> {
+  const list = [folder, ...(await listRecent()).filter((f) => f !== folder)].slice(0, 10);
+  await mkdir(join(homedir(), '.race-studio'), { recursive: true });
+  await writeJson(RECENT_PATH, list);
+}

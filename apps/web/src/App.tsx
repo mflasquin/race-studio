@@ -1,18 +1,22 @@
 import { useEffect, useState } from 'react';
+import { api, type ProjectView } from './api.ts';
+import { OpenScreen } from './OpenScreen.tsx';
+import { Editor } from './Editor.tsx';
 
 export function App() {
-  const [server, setServer] = useState<'…' | 'ok' | 'injoignable'>('…');
+  const [view, setView] = useState<ProjectView>();
+  const [checked, setChecked] = useState(false);
 
+  // Si le serveur a déjà un projet ouvert, on y retourne directement.
   useEffect(() => {
-    fetch('/api/health')
-      .then((r) => (r.ok ? setServer('ok') : setServer('injoignable')))
-      .catch(() => setServer('injoignable'));
+    api
+      .current()
+      .then((v) => v && setView(v))
+      .catch(() => undefined)
+      .finally(() => setChecked(true));
   }, []);
 
-  return (
-    <main style={{ fontFamily: 'system-ui, sans-serif', padding: 24 }}>
-      <h1>race-studio</h1>
-      <p>Serveur : {server}</p>
-    </main>
-  );
+  if (!checked) return null;
+  if (!view) return <OpenScreen onOpened={setView} />;
+  return <Editor key={view.folder} view={view} onClose={() => setView(undefined)} onReload={() => api.open(view.folder).then(setView)} />;
 }

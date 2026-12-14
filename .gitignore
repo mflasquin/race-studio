@@ -48,3 +48,7 @@ cache/
 .env.*
 *.log
 .claude/settings.local.json
+
+# Données de test locales et IDE
+example/
+.idea/

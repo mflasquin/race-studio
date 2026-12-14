@@ -1,0 +1,94 @@
+// Format du fichier projet (race-studio.json), rangé dans le dossier de la course.
+// Les chemins sont relatifs à ce dossier. Claude pourra plus tard modifier ce fichier.
+
+export const PROJECT_FILE_NAME = 'race-studio.json';
+/** Dossier de travail (copies d'aperçu…) créé à côté du fichier projet. */
+export const WORK_DIR_NAME = '.race-studio';
+
+export interface ProjectClip {
+  /** Identifiant stable, dérivé du nom de fichier. */
+  id: string;
+  /** Chemin du rush, relatif au dossier du projet. */
+  file: string;
+}
+
+export interface SyncSettings {
+  /**
+   * Secondes à AJOUTER à l'heure enregistrée par la caméra (creation_time) pour obtenir
+   * l'heure UTC réelle, celle du .fit. Peut être négatif.
+   */
+  offsetSec: number;
+  /** Repère utilisé pour le calage (ex. le départ), pour pouvoir le vérifier plus tard. */
+  marker?: { clipId: string; atSec: number; label: string };
+}
+
+export interface Project {
+  version: 1;
+  name: string;
+  /** Rushs dans l'ordre chronologique. */
+  clips: ProjectClip[];
+  fit?: string;
+  music?: string;
+  logo?: string;
+  sync: SyncSettings;
+}
+
+/** Infos lues par ffprobe sur un rush (non enregistrées dans le projet). */
+export interface ClipInfo {
+  id: string;
+  file: string;
+  /** Durée en secondes. */
+  duration: number;
+  /** Heure de la caméra au début du rush, telle qu'enregistrée (UTC, ms). */
+  creationMs?: number;
+  /** Images par seconde, sous forme de fraction ffmpeg (ex. "60000/1001"). */
+  fps: string;
+  /** Taille affichée, rotation appliquée. */
+  width: number;
+  height: number;
+  codec: string;
+  hasAudio: boolean;
+  portrait: boolean;
+}
+
+export type ProxyState =
+  | { status: 'missing' }
+  | { status: 'queued' }
+  | { status: 'running'; progress: number }
+  | { status: 'ready' }
+  | { status: 'error'; message: string };
+
+export function clipIdFromFile(file: string): string {
+  const base = file.split(/[\\/]/).pop() ?? file;
+  return base.replace(/\.[^.]+$/, '').replace(/[^A-Za-z0-9_-]+/g, '_');
+}
+
+export function emptyProject(name: string): Project {
+  return { version: 1, name, clips: [], sync: { offsetSec: 0 } };
+}
+
+/** Vérifie et complète un fichier projet lu sur disque (ou modifié à la main / par Claude). */
+export function normalizeProject(raw: unknown, fallbackName: string): Project {
+  if (!raw || typeof raw !== 'object') throw new Error('Fichier projet illisible.');
+  const r = raw as Record<string, unknown>;
+  const clipsRaw = Array.isArray(r.clips) ? r.clips : [];
+  const clips: ProjectClip[] = clipsRaw.map((c, i) => {
+    const file = typeof c === 'string' ? c : (c as ProjectClip | undefined)?.file;
+    if (typeof file !== 'string' || !file) throw new Error(`Rush n°${i + 1} sans fichier.`);
+    const id = typeof c === 'object' && c && typeof (c as ProjectClip).id === 'string' ? (c as ProjectClip).id : clipIdFromFile(file);
+    return { id, file };
+  });
+  const syncRaw = (r.sync ?? {}) as Partial<SyncSettings>;
+  const offsetSec = Number(syncRaw.offsetSec ?? 0);
+  const project: Project = {
+    version: 1,
+    name: typeof r.name === 'string' && r.name ? r.name : fallbackName,
+    clips,
+    sync: { offsetSec: Number.isFinite(offsetSec) ? offsetSec : 0 },
+  };
+  if (syncRaw.marker) project.sync.marker = syncRaw.marker;
+  for (const key of ['fit', 'music', 'logo'] as const) {
+    if (typeof r[key] === 'string' && r[key]) project[key] = r[key] as string;
+  }
+  return project;
+}

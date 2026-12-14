@@ -1,0 +1,128 @@
+import { execFile, spawn, type ChildProcess } from 'node:child_process';
+import { promisify } from 'node:util';
+import type { ClipInfo } from '@race-studio/core';
+
+const run = promisify(execFile);
+
+/** ffmpeg en cours, arrêtés si le serveur s'éteint (sinon ils continuent tout seuls). */
+const running = new Set<ChildProcess>();
+export function killRunningFfmpeg(): void {
+  for (const p of running) p.kill('SIGKILL');
+}
+
+export interface Encoders {
+  h264: string;
+  hevc: string;
+  hardware: boolean;
+}
+
+let encodersCache: Promise<Encoders> | undefined;
+
+/** Choisit les encodeurs : VideoToolbox (Mac), NVENC (PC), sinon logiciel. */
+export function detectEncoders(): Promise<Encoders> {
+  encodersCache ??= (async () => {
+    const { stdout } = await run('ffmpeg', ['-hide_banner', '-encoders']);
+    const has = (name: string) => new RegExp(`\\s${name}\\s`).test(stdout);
+    for (const hw of ['videotoolbox', 'nvenc']) {
+      if (has(`h264_${hw}`)) {
+        return { h264: `h264_${hw}`, hevc: has(`hevc_${hw}`) ? `hevc_${hw}` : 'libx265', hardware: true };
+      }
+    }
+    return { h264: 'libx264', hevc: 'libx265', hardware: false };
+  })();
+  return encodersCache;
+}
+
+interface ProbeStream {
+  codec_type: string;
+  codec_name: string;
+  width?: number;
+  height?: number;
+  r_frame_rate?: string;
+  disposition?: { attached_pic?: number };
+  tags?: { rotate?: string };
+  side_data_list?: { rotation?: number }[];
+}
+
+/** Lit les infos d'un rush avec ffprobe. */
+export async function probeClip(path: string, id: string, file: string): Promise<ClipInfo> {
+  const { stdout } = await run('ffprobe', ['-v', 'error', '-print_format', 'json', '-show_format', '-show_streams', path], {
+    maxBuffer: 10 * 1024 * 1024,
+  });
+  const j = JSON.parse(stdout) as {
+    format: { duration?: string; tags?: { creation_time?: string } };
+    streams: ProbeStream[];
+  };
+  // DJI ajoute une vignette MJPEG en second flux vidéo : on prend le vrai flux.
+  const video = j.streams.find((s) => s.codec_type === 'video' && !s.disposition?.attached_pic && s.codec_name !== 'mjpeg');
+  if (!video?.width || !video.height) throw new Error(`Pas de piste vidéo dans ${file}`);
+
+  const rotation = Number(video.side_data_list?.find((d) => d.rotation !== undefined)?.rotation ?? video.tags?.rotate ?? 0);
+  const quarterTurn = Math.abs(rotation) % 180 === 90;
+  const creation = j.format.tags?.creation_time;
+
+  return {
+    id,
+    file,
+    duration: Number(j.format.duration ?? 0),
+    creationMs: creation ? Date.parse(creation) : undefined,
+    fps: video.r_frame_rate && video.r_frame_rate !== '0/0' ? video.r_frame_rate : '30/1',
+    width: quarterTurn ? video.height : video.width,
+    height: quarterTurn ? video.width : video.height,
+    codec: video.codec_name,
+    hasAudio: j.streams.some((s) => s.codec_type === 'audio'),
+    // Comme dans le skill race-overlay : image codée en hauteur, ou rotation d'un quart de tour.
+    portrait: video.height > video.width || quarterTurn,
+  };
+}
+
+/**
+ * Fabrique la copie légère d'aperçu : 720p max, H.264, une image clé par seconde
+ * (pour se déplacer vite), même cadence que l'original (-r explicite).
+ */
+export async function makeProxy(
+  input: string,
+  output: string,
+  clip: ClipInfo,
+  onProgress: (fraction: number) => void,
+): Promise<void> {
+  const enc = await detectEncoders();
+  const fps = clip.fps;
+  const [num, den] = fps.split('/').map(Number);
+  const gop = Math.max(1, Math.round((num ?? 30) / (den || 1)));
+
+  const args = [
+    '-hide_banner', '-nostats', '-y',
+    ...(enc.h264 === 'h264_videotoolbox' ? ['-hwaccel', 'videotoolbox'] : []),
+    '-i', input,
+    '-map', '0:v:0', ...(clip.hasAudio ? ['-map', '0:a:0'] : []),
+    '-vf', 'scale=1280:720:force_original_aspect_ratio=decrease:force_divisible_by=2,format=yuv420p',
+    '-c:v', enc.h264,
+    ...(enc.hardware ? ['-b:v', '5M'] : ['-preset', 'veryfast', '-crf', '23']),
+    '-g', String(gop),
+    '-r', fps,
+    ...(clip.hasAudio ? ['-c:a', 'aac', '-b:a', '160k', '-ar', '48000'] : []),
+    '-movflags', '+faststart',
+    '-progress', 'pipe:1',
+    output,
+  ];
+
+  await new Promise<void>((resolve, reject) => {
+    const p = spawn('ffmpeg', args, { stdio: ['ignore', 'pipe', 'pipe'] });
+    running.add(p);
+    let stderr = '';
+    p.stderr.on('data', (d: Buffer) => {
+      stderr = (stderr + d.toString()).slice(-4000);
+    });
+    p.stdout.on('data', (d: Buffer) => {
+      const m = /out_time_us=(\d+)/.exec(d.toString());
+      if (m && clip.duration > 0) onProgress(Math.min(1, Number(m[1]) / 1e6 / clip.duration));
+    });
+    p.on('error', reject);
+    p.on('close', (code) => {
+      running.delete(p);
+      if (code === 0) resolve();
+      else reject(new Error(`ffmpeg a échoué (code ${code}) : ${stderr.trim().split('\n').slice(-3).join(' ')}`));
+    });
+  });
+}
