@@ -100,7 +100,8 @@ export async function openProject(folderInput: string): Promise<OpenProject> {
   }
   // Ordre chronologique selon l'horloge de la caméra.
   clips.sort((a, b) => (a.creationMs ?? 0) - (b.creationMs ?? 0) || a.file.localeCompare(b.file));
-  project.clips = clips.map(({ id, file }) => ({ id, file }));
+  const adjusts = new Map(project.clips.map((c) => [c.id, c.adjust]));
+  project.clips = clips.map(({ id, file }) => (adjusts.get(id) ? { id, file, adjust: adjusts.get(id) } : { id, file }));
   project.segments = cleanSegments(project, clips);
 
   const audio: AudioFile[] = [];
@@ -124,8 +125,6 @@ export async function openProject(folderInput: string): Promise<OpenProject> {
   } else {
     warnings.push('Aucun fichier .fit dans le dossier.');
   }
-
-  for (const c of clips) if (c.portrait) warnings.push(`${c.file} a été filmé en portrait (recadrage prévu plus tard).`);
 
   await writeJson(projectPath, project);
   await rememberRecent(folder);
@@ -153,6 +152,11 @@ export async function saveProject(open: OpenProject, raw: unknown): Promise<Proj
     mix: next.mix,
     title: next.title,
     exportPrefs: next.exportPrefs,
+    // Les rushs restent ceux du dossier ; seules leurs retouches changent.
+    clips: open.project.clips.map((c) => {
+      const adjust = next.clips.find((n) => n.id === c.id)?.adjust;
+      return adjust ? { id: c.id, file: c.file, adjust } : { id: c.id, file: c.file };
+    }),
   };
   open.project.segments = cleanSegments({ ...open.project, segments: next.segments }, open.clips);
   await writeJson(join(open.folder, PROJECT_FILE_NAME), open.project);

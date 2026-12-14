@@ -4,7 +4,8 @@
 // - mélange 70 % musique / 30 % son original par défaut, puis limiteur.
 
 import { musicPlan } from './music.ts';
-import { montageStarts, segmentDuration, type Segment } from './segments.ts';
+import { montageStarts, segmentDuration, segmentSpan, type Segment } from './segments.ts';
+import { atempoChain } from './adjust.ts';
 
 export interface MixSettings {
   /** Volume de la musique (0–1). */
@@ -81,9 +82,12 @@ export function buildMixGraph(src: MixSource): MixGraph | undefined {
     const c = src.clips[s.clip]!;
     const vol = segmentVolume(s);
     if (c.hasAudio && vol > 0) {
-      inputs.push('-ss', n3(s.start), '-t', n3(d + 0.5), '-i', c.path);
+      const span = segmentSpan(s);
+      // Ralenti / accéléré : le son suit (atempo garde la hauteur des voix).
+      const tempo = atempoChain(s.speed ?? 1).map((f) => `${f},`).join('');
+      inputs.push('-ss', n3(s.start), '-t', n3(span + 0.5), '-i', c.path);
       chains.push(
-        `[${k}:a:0]${fmt},apad,atrim=0:${n3(d)},asetpts=N/SR/TB,` +
+        `[${k}:a:0]${fmt},apad,atrim=0:${n3(span)},asetpts=N/SR/TB,${tempo}${tempo ? `apad,atrim=0:${n3(d)},asetpts=N/SR/TB,` : ''}` +
           `afade=t=in:d=${CUT_FADE_S},afade=t=out:st=${n3(Math.max(0, d - CUT_FADE_S))}:d=${CUT_FADE_S},volume=${n3(vol)}[o${i}]`,
       );
       k++;

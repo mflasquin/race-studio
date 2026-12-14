@@ -12,6 +12,7 @@ import {
   resolveLayout,
   type Ctx2D,
   type FormatId,
+  imageFilters,
 } from '@race-studio/core';
 import type { OpenProject } from './project-store.ts';
 
@@ -38,8 +39,7 @@ export function outputSize(format: FormatId, shortSide: number): { width: number
 }
 
 /** Extrait une image du rush ORIGINAL, recadrée au centre au format voulu. */
-function grabFrame(path: string, atSec: number, width: number, height: number): Promise<Buffer> {
-  const vf = `crop=w=min(iw\\,ih*${width}/${height}):h=min(ih\\,iw*${height}/${width}),scale=${width}:${height}`;
+function grabFrame(path: string, atSec: number, vf: string): Promise<Buffer> {
   const args = ['-hide_banner', '-v', 'error', '-ss', String(atSec), '-i', path, '-frames:v', '1', '-vf', vf, '-f', 'image2pipe', '-c:v', 'png', '-'];
   return new Promise((resolve, reject) => {
     const p = spawn('ffmpeg', args, { stdio: ['ignore', 'pipe', 'pipe'] });
@@ -62,7 +62,8 @@ export async function renderCheckFrame(p: OpenProject, clipId: string, atSec: nu
   if (!clip) throw Object.assign(new Error('Rush inconnu.'), { statusCode: 404 });
   const { width, height } = outputSize(format, shortSide);
 
-  const frame = await loadImage(await grabFrame(join(p.folder, clip.file), atSec, width, height));
+  const adjust = p.project.clips.find((c) => c.id === clipId)?.adjust;
+  const frame = await loadImage(await grabFrame(join(p.folder, clip.file), atSec, imageFilters({ ...clip, adjust }, width, height).join(',')));
   const canvas = createCanvas(width, height);
   const ctx = canvas.getContext('2d');
   ctx.drawImage(frame, 0, 0, width, height);

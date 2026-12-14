@@ -4,6 +4,11 @@ import {
   buildTrack,
   clipTimeToUtc,
   cropAxis,
+  displaySize,
+  normalizeAdjust,
+  previewObjectPosition,
+  previewStyle,
+  type ClipAdjust,
   segmentFrame,
   duplicateSegment,
   defaultLayout,
@@ -42,6 +47,8 @@ import { Timeline, type ThumbInfo } from './Timeline.tsx';
 import { MontagePanel } from './MontagePanel.tsx';
 import { MontageTimeline } from './MontageTimeline.tsx';
 import { ExportPanel } from './ExportPanel.tsx';
+import { ImagePanel } from './ImagePanel.tsx';
+import type { CSSProperties } from 'react';
 
 interface Props {
   view: ProjectView;
@@ -51,11 +58,12 @@ interface Props {
   onStale: () => void;
 }
 
-type Tab = 'montage' | 'widgets' | 'export' | 'calage' | 'infos';
+type Tab = 'montage' | 'image' | 'widgets' | 'export' | 'calage' | 'infos';
 type Mode = 'rushes' | 'montage';
 
 const TABS: { id: Tab; label: string }[] = [
   { id: 'montage', label: 'Montage' },
+  { id: 'image', label: 'Image' },
   { id: 'widgets', label: 'Widgets' },
   { id: 'export', label: 'Export' },
   { id: 'calage', label: 'Calage' },
@@ -309,7 +317,7 @@ export function Editor({ view, onClose, onReload, onStale }: Props) {
   const montageTotal = totalDuration(segments);
   const mStarts = montageStarts(segments);
   const curSeg = segments[curIdx];
-  const montageTime = curSeg ? mStarts[curIdx]! + Math.max(0, Math.min(time, curSeg.end) - curSeg.start) : undefined;
+  const montageTime = curSeg ? mStarts[curIdx]! + Math.max(0, Math.min(time, curSeg.end) - curSeg.start) / (curSeg.speed ?? 1) : undefined;
 
   const playSegment = useCallback(
     (idx: number) => {
@@ -333,7 +341,7 @@ export function Editor({ view, onClose, onReload, onStale }: Props) {
       if (!a.paused) a.pause();
       return;
     }
-    const target = ms[montageIdx.current]! + Math.max(0, v.currentTime - s.start);
+    const target = ms[montageIdx.current]! + Math.max(0, v.currentTime - s.start) / (s.speed ?? 1);
     if (Math.abs(a.currentTime - target) > 0.12) a.currentTime = target;
     if (a.paused && a.readyState >= 2) void a.play().catch(() => undefined);
   }, []);
@@ -605,7 +613,10 @@ export function Editor({ view, onClose, onReload, onStale }: Props) {
 
   // Cadrage du morceau affiché quand le format rogne le rush (ex. rush paysage en vertical).
   const fmt = FORMATS[format];
-  const axis = curSeg && clip ? cropAxis(clip.width, clip.height, fmt.width, fmt.height) : undefined;
+  const adjusts = useMemo(() => Object.fromEntries(project.clips.map((c) => [c.id, c.adjust])), [project.clips]);
+  const clipAdjust = clip ? adjusts[clip.id] : undefined;
+  const shown = clip ? displaySize(clip.width, clip.height, clipAdjust) : undefined;
+  const axis = curSeg && shown ? cropAxis(shown.width, shown.height, fmt.width, fmt.height) : undefined;
   const frame = curSeg ? segmentFrame(curSeg) : { x: 0.5, y: 0.5 };
   const setFrame = (v: number) => {
     if (!curSeg || !axis) return;
@@ -614,6 +625,28 @@ export function Editor({ view, onClose, onReload, onStale }: Props) {
       segments: (p.segments ?? []).map((s) => (s.id === curSeg.id ? { ...s, frame: { ...s.frame, [axis]: Math.round(v * 1000) / 1000 } } : s)),
     }));
   };
+
+  // Retouches du rush (valables pour tous ses morceaux).
+  const setAdjust = (clipId: string, change: Partial<ClipAdjust> | null) =>
+    setProject((p) => ({
+      ...p,
+      clips: p.clips.map((c) => {
+        if (c.id !== clipId) return c;
+        const adjust = change ? normalizeAdjust({ ...c.adjust, ...change }) : undefined;
+        return adjust ? { ...c, adjust } : { id: c.id, file: c.file };
+      }),
+    }));
+  const setSpeed = (segId: string, speed: number | undefined) =>
+    setSegments(segments.map((s) => (s.id === segId ? { ...s, speed } : s)));
+
+  // La vidéo de l'aperçu suit la vitesse du morceau lu.
+  const rate = mode === 'montage' && curSeg ? (curSeg.speed ?? 1) : 1;
+  useEffect(() => {
+    const v = videoRef.current;
+    if (!v) return;
+    v.defaultPlaybackRate = rate;
+    v.playbackRate = rate;
+  });
 
   // Logo du titre d'ouverture, pour l'aperçu.
   const [logo, setLogo] = useState<HTMLImageElement>();
@@ -669,7 +702,7 @@ export function Editor({ view, onClose, onReload, onStale }: Props) {
               onEnded={onEnded}
               onClick={togglePlay}
               muted={mode === 'montage'}
-              style={{ objectPosition: `${frame.x * 100}% ${frame.y * 100}%` }}
+              style={videoStyle(clipAdjust, fmt.width, fmt.height, frame)}
               preload="auto"
             />
           ) : (
@@ -722,6 +755,7 @@ export function Editor({ view, onClose, onReload, onStale }: Props) {
 
         <Timeline
           clips={clips}
+          adjusts={adjusts}
           starts={starts}
           total={total}
           position={position}
@@ -740,6 +774,7 @@ export function Editor({ view, onClose, onReload, onStale }: Props) {
 
         <MontageTimeline
           segments={segments}
+          adjusts={adjusts}
           clips={clips}
           thumbs={thumbs}
           overlapping={overlapping}
@@ -833,6 +868,23 @@ export function Editor({ view, onClose, onReload, onStale }: Props) {
             <button className="link small" onClick={openCheckFrame} disabled={!clip}>
               Voir l'image d'export à cet instant
             </button>
+          </section>
+        )}
+
+        {tab === 'image' && (
+          <section className="panel">
+            {clip ? (
+              <ImagePanel
+                clip={clip}
+                adjust={clipAdjust}
+                onAdjust={(change) => setAdjust(clip.id, change)}
+                onReset={() => setAdjust(clip.id, null)}
+                seg={curSeg}
+                onSpeed={(s) => curSeg && setSpeed(curSeg.id, s)}
+              />
+            ) : (
+              <p className="muted">Aucun rush.</p>
+            )}
           </section>
         )}
 
@@ -991,6 +1043,23 @@ export function Editor({ view, onClose, onReload, onStale }: Props) {
                   <button onClick={() => patch({ duck: seg.duck ? undefined : true })}>
                     {seg.duck ? 'Musique normale' : 'Baisser la musique ici'}
                   </button>
+                  <button onClick={() => patch({ speed: seg.speed ? undefined : 0.5 })}>{seg.speed ? 'Vitesse normale' : 'Ralenti ×0,5'}</button>
+                  <button
+                    onClick={() => {
+                      setAdjust(seg.clip, { rotate: ((((adjusts[seg.clip]?.rotate ?? 0) + 90) % 360) as ClipAdjust['rotate']) });
+                      setMenu(undefined);
+                    }}
+                  >
+                    Tourner le rush ↻ 90°
+                  </button>
+                  <button
+                    onClick={() => {
+                      setTab('image');
+                      setMenu(undefined);
+                    }}
+                  >
+                    Retoucher l'image…
+                  </button>
                 </>
               );
             })()}
@@ -1011,6 +1080,25 @@ export function Editor({ view, onClose, onReload, onStale }: Props) {
 }
 
 const round2 = (v: number) => Math.round(v * 100) / 100;
+
+/**
+ * Style de la vidéo de l'aperçu : rotation, miroir, horizon, couleurs et cadrage, comme à l'export.
+ * Pour un quart de tour, l'élément vidéo prend la forme inverse du cadre avant d'être tourné.
+ */
+function videoStyle(adj: ClipAdjust | undefined, fmtW: number, fmtH: number, frame: { x: number; y: number }): CSSProperties {
+  const st = previewStyle(adj, fmtW, fmtH);
+  const pos = previewObjectPosition(adj, frame.x, frame.y);
+  const css: CSSProperties = {
+    objectPosition: `${pos.x * 100}% ${pos.y * 100}%`,
+    transform: st.transform === 'none' ? undefined : st.transform,
+    filter: st.filter === 'none' ? undefined : st.filter,
+  };
+  if (adj?.rotate === 90 || adj?.rotate === 270) {
+    const a = fmtW / fmtH;
+    Object.assign(css, { inset: 'auto', width: `${100 / a}%`, height: `${100 * a}%`, left: `${(100 - 100 / a) / 2}%`, top: `${(100 - 100 * a) / 2}%` });
+  }
+  return css;
+}
 
 function shortName(file: string | undefined): string {
   return (file ?? '').replace(/\.[^.]+$/, '').replace(/^DJI_\d+_/, '');

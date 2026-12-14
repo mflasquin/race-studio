@@ -21,12 +21,20 @@ export interface Segment {
   duck?: boolean;
   /** Centre du cadrage quand le rush est rogné pour le format (0–1 ; 0,5 = centré). */
   frame?: { x?: number; y?: number };
+  /** Vitesse : 1 = normale (absent), 0,5 = ralenti, 2 = accéléré (de 0,25 à 4). */
+  speed?: number;
 }
 
 /** Durée minimale d'un extrait (en dessous, ce n'est plus lisible). */
 export const MIN_SEGMENT_S = 0.5;
 
+/** Durée du morceau dans le montage (sa longueur dans le rush divisée par sa vitesse). */
 export function segmentDuration(s: Segment): number {
+  return Math.max(0, s.end - s.start) / (s.speed ?? 1);
+}
+
+/** Longueur du morceau dans son rush, en secondes. */
+export function segmentSpan(s: Segment): number {
   return Math.max(0, s.end - s.start);
 }
 
@@ -93,7 +101,8 @@ export function adjustToDuration(segments: Segment[], target: number, clipDurati
   if (fillers.length > 1) return { ok: false, reason: 'Un seul extrait doit être marqué « bouche-trou ».' };
   const f = fillers[0]!;
   const delta = target - totalDuration(segments);
-  const wanted = segmentDuration(f) + delta;
+  // Durée voulue dans le montage, convertie en longueur dans le rush selon la vitesse du morceau.
+  const wanted = (segmentDuration(f) + delta) * (f.speed ?? 1);
   if (wanted < MIN_SEGMENT_S) {
     return { ok: false, reason: `Le montage dépasse la musique de ${(-delta).toFixed(1)} s : même raccourci au minimum, le bouche-trou ne suffit pas.` };
   }
@@ -139,7 +148,10 @@ export function locateInMontage(segments: Segment[], t: number): { index: number
   let acc = 0;
   for (let i = 0; i < segments.length; i++) {
     const d = segmentDuration(segments[i]!);
-    if (t < acc + d || i === segments.length - 1) return { index: i, clipTime: segments[i]!.start + Math.min(d, Math.max(0, t - acc)) };
+    if (t < acc + d || i === segments.length - 1) {
+      const s = segments[i]!;
+      return { index: i, clipTime: s.start + Math.min(d, Math.max(0, t - acc)) * (s.speed ?? 1) };
+    }
     acc += d;
   }
   return undefined;
@@ -187,6 +199,8 @@ export function normalizeSegments(raw: unknown, clipDurations: Record<string, nu
       }
       if (f.x !== undefined || f.y !== undefined) s.frame = f;
     }
+    const sp = Number(r.speed);
+    if (r.speed !== undefined && Number.isFinite(sp) && Math.abs(sp - 1) > 1e-3) s.speed = Math.min(4, Math.max(0.25, Math.round(sp * 100) / 100));
     out.push(s);
   }
   return out;

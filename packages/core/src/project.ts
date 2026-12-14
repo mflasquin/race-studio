@@ -3,6 +3,7 @@
 
 import { normalizeSegments, type Segment } from './segments.ts';
 import { resolveMix, type MixSettings } from './audio.ts';
+import { normalizeAdjust, type ClipAdjust } from './adjust.ts';
 import type { TitleCard } from './draw.ts';
 import { PRESET_IDS, resolveExportSettings, type ExportSettings, type PresetId } from './export.ts';
 import { FORMAT_IDS, isFormatId, resolveLayout, type FormatId, type Layouts } from './layout.ts';
@@ -16,6 +17,8 @@ export interface ProjectClip {
   id: string;
   /** Chemin du rush, relatif au dossier du projet. */
   file: string;
+  /** Retouches d'image (rotation, horizon, couleurs, stabilisation). */
+  adjust?: ClipAdjust;
 }
 
 export interface ProjectMusic {
@@ -113,7 +116,8 @@ export function normalizeProject(raw: unknown, fallbackName: string): Project {
     const file = typeof c === 'string' ? c : (c as ProjectClip | undefined)?.file;
     if (typeof file !== 'string' || !file) throw new Error(`Rush n°${i + 1} sans fichier.`);
     const id = typeof c === 'object' && c && typeof (c as ProjectClip).id === 'string' ? (c as ProjectClip).id : clipIdFromFile(file);
-    return { id, file };
+    const adjust = typeof c === 'object' && c ? normalizeAdjust((c as ProjectClip).adjust) : undefined;
+    return adjust ? { id, file, adjust } : { id, file };
   });
   const syncRaw = (r.sync ?? {}) as Partial<SyncSettings>;
   const offsetSec = Number(syncRaw.offsetSec ?? 0);

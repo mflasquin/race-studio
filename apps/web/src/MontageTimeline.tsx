@@ -1,14 +1,15 @@
 import { useRef, useState, type PointerEvent } from 'react';
-import { formatDuration, MIN_SEGMENT_S, montageStarts, segmentDuration, totalDuration, type ClipInfo, type Segment } from '@race-studio/core';
+import { formatDuration, MIN_SEGMENT_S, montageStarts, segmentDuration, totalDuration, type ClipAdjust, type ClipInfo, type Segment } from '@race-studio/core';
 import { api, type Peaks } from './api.ts';
 import { Wave } from './Wave.tsx';
-import { FriseHeader, type ThumbInfo } from './Timeline.tsx';
+import { FriseHeader, Thumb, type ThumbInfo } from './Timeline.tsx';
 import { useZoom } from './useZoom.ts';
 
 interface Props {
   segments: Segment[];
   clips: ClipInfo[];
   thumbs: Record<string, ThumbInfo>;
+  adjusts: Record<string, ClipAdjust | undefined>;
   overlapping: Set<string>;
   selectedId?: string;
   /** Musiques à la suite, avec leur début dans le montage. */
@@ -82,7 +83,8 @@ export function MontageTimeline(p: Props) {
       return;
     }
     d.moved = true;
-    const dt = (e.clientX - d.x0) / k;
+    // Déplacement en secondes du montage, converti en secondes du rush selon la vitesse du morceau.
+    const dt = ((e.clientX - d.x0) / k) * (d.seg.speed ?? 1);
     if (d.mode === 'move') {
       // Place d'arrivée : avant le premier morceau dont le milieu est après le pointeur.
       const t = z.timeAt(e.clientX);
@@ -169,11 +171,12 @@ export function MontageTimeline(p: Props) {
                     p.onMenu(s.id, e.clientX, e.clientY);
                   }}
                 >
-                  <SegThumbs seg={s} k={k} info={thumbs[s.clip]} />
+                  <SegThumbs seg={s} k={k} info={thumbs[s.clip]} adjust={p.adjusts[s.clip]} />
                   <span className="mt-seg-name">
                     {i + 1}
                     {w > 70 && s.label ? ` ${s.label}` : ''}
                   </span>
+                  {(s.speed ?? 1) !== 1 && <span className="mt-speed">×{String(s.speed).replace('.', ',')}</span>}
                   <span className="tl-seg-edge start" onPointerDown={(e) => segDown(e, i, 'start')} onPointerMove={segMove} onPointerUp={segUp} />
                   <span className="tl-seg-edge end" onPointerDown={(e) => segDown(e, i, 'end')} onPointerMove={segMove} onPointerUp={segUp} />
                 </div>
@@ -222,19 +225,19 @@ export function MontageTimeline(p: Props) {
 }
 
 /** Vignettes d'un morceau, prises dans son rush entre son début et sa fin. */
-function SegThumbs({ seg, k, info }: { seg: Segment; k: number; info?: ThumbInfo }) {
+function SegThumbs({ seg, k, info, adjust }: { seg: Segment; k: number; info?: ThumbInfo; adjust?: ClipAdjust }) {
   if (!info) return null;
   const dur = segmentDuration(seg);
   const step = Math.max(info.interval, 64 / k);
   const items: { n: number; left: number; w: number }[] = [];
   for (let t = 0; t < dur; t += step) {
-    const n = Math.min(info.count, Math.floor((seg.start + t) / info.interval) + 1);
+    const n = Math.min(info.count, Math.floor((seg.start + t * (seg.speed ?? 1)) / info.interval) + 1);
     items.push({ n, left: t * k, w: Math.min(step, dur - t) * k });
   }
   return (
     <>
       {items.map((it) => (
-        <img key={it.left} src={api.thumbUrl(seg.clip, it.n)} style={{ left: it.left, width: it.w }} loading="lazy" draggable={false} alt="" />
+        <Thumb key={it.left} src={api.thumbUrl(seg.clip, it.n)} left={it.left} width={it.w} height={52} adjust={adjust} />
       ))}
     </>
   );

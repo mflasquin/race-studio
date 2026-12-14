@@ -1,7 +1,9 @@
-import { useMemo, useRef, type PointerEvent, type ReactNode } from 'react';
+import { useMemo, useRef, type CSSProperties, type PointerEvent, type ReactNode } from 'react';
 import {
   formatDuration,
   MIN_SEGMENT_S,
+  previewStyle,
+  type ClipAdjust,
   type ClipInfo,
   type Segment,
 } from '@race-studio/core';
@@ -22,6 +24,8 @@ interface Props {
   position: number;
   playing: boolean;
   thumbs: Record<string, ThumbInfo>;
+  /** Retouches de chaque rush (rotation, couleurs) pour les vignettes. */
+  adjusts: Record<string, ClipAdjust | undefined>;
   segments: Segment[];
   overlapping: Set<string>;
   selectedId?: string;
@@ -127,7 +131,7 @@ export function Timeline(props: Props) {
 
           <div className="tl-thumbs">
             {clips.map((c, i) => (
-              <ClipThumbs key={c.id} clip={c} left={x(starts[i]!)} k={k} info={thumbs[c.id]} />
+              <ClipThumbs key={c.id} clip={c} left={x(starts[i]!)} k={k} info={thumbs[c.id]} adjust={props.adjusts[c.id]} />
             ))}
           </div>
 
@@ -193,7 +197,7 @@ export function FriseHeader(p: { title: string; active: boolean; zoom: ReturnTyp
 }
 
 /** Vignettes d'un rush : on n'en affiche qu'une sur n quand la frise est dézoomée. */
-export function ClipThumbs({ clip, left, k, info }: { clip: ClipInfo; left: number; k: number; info?: ThumbInfo }) {
+export function ClipThumbs({ clip, left, k, info, adjust }: { clip: ClipInfo; left: number; k: number; info?: ThumbInfo; adjust?: ClipAdjust }) {
   const width = clip.duration * k;
   const items: { n: number; t: number; w: number }[] = [];
   if (info) {
@@ -206,9 +210,23 @@ export function ClipThumbs({ clip, left, k, info }: { clip: ClipInfo; left: numb
   return (
     <div className="tl-clip" style={{ left, width }}>
       {items.map((it) => (
-        <img key={it.n} src={api.thumbUrl(clip.id, it.n)} style={{ left: it.t * k, width: it.w }} loading="lazy" draggable={false} alt="" />
+        <Thumb key={it.n} src={api.thumbUrl(clip.id, it.n)} left={it.t * k} width={it.w} height={56} adjust={adjust} />
       ))}
       <span className="tl-clip-name">{clip.file.replace(/\.[^.]+$/, '').replace(/^DJI_\d+_/, '')}</span>
     </div>
+  );
+}
+
+/** Une vignette, tournée et colorée comme le rush (dans une case qui coupe ce qui dépasse). */
+export function Thumb({ src, left, width, height, adjust }: { src: string; left: number; width: number; height: number; adjust?: ClipAdjust }) {
+  const st = previewStyle(adjust ? { ...adjust, tilt: undefined } : undefined, width, height);
+  const quarter = adjust?.rotate === 90 || adjust?.rotate === 270;
+  // Un quart de tour : on agrandit pour que l'image tournée couvre toute la case.
+  const zoom = quarter ? Math.max(width / height, height / width) : 1;
+  const img: CSSProperties = { transform: st.transform === 'none' && zoom === 1 ? undefined : `${zoom !== 1 ? `scale(${zoom.toFixed(3)}) ` : ''}${st.transform === 'none' ? '' : st.transform}`, filter: st.filter === 'none' ? undefined : st.filter };
+  return (
+    <span className="thumb" style={{ left, width }}>
+      <img src={src} style={img} loading="lazy" draggable={false} alt="" />
+    </span>
   );
 }

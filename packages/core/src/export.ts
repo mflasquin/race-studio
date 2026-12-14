@@ -2,7 +2,14 @@
 // Le son vient de audio.ts (même recette que l'aperçu) ; les widgets et le titre de draw.ts.
 
 import { FORMATS, type FormatId } from './layout.ts';
-import { locateInMontage, segmentDuration, type Segment } from './segments.ts';
+import { locateInMontage, segmentDuration, segmentSpan, type Segment } from './segments.ts';
+import { displaySize, finishFilters, orientFilters, type ClipAdjust } from './adjust.ts';
+
+/** Largeur de l'image d'un rush mise à l'échelle pour une sortie (avant découpe) : la stabilisation s'y applique. */
+export function coverWidth(clip: { width: number; height: number; adjust?: ClipAdjust }, width: number, height: number): number {
+  const size = displaySize(clip.width, clip.height, clip.adjust);
+  return coverCrop(size.width, size.height, width, height, 0.5, 0.5).sw;
+}
 import { clipTimeToUtc } from './sync.ts';
 import type { ClipInfo } from './project.ts';
 
@@ -124,7 +131,10 @@ export interface VideoGraph {
  */
 export function buildVideoGraph(opts: {
   segments: Segment[];
-  clips: Record<string, { path: string; width: number; height: number }>;
+  /** Taille de l'image du rush telle que la caméra l'oriente (avant les retouches). */
+  clips: Record<string, { path: string; width: number; height: number; adjust?: ClipAdjust }>;
+  /** Fichiers de stabilisation (vidstab) des morceaux à stabiliser, par identifiant de morceau. */
+  stabFiles?: Record<string, string>;
   width: number;
   height: number;
   fps: string;
@@ -139,20 +149,55 @@ export function buildVideoGraph(opts: {
   const n3 = (v: number) => (Math.round(v * 1000) / 1000).toString();
   segs.forEach((s, i) => {
     const c = opts.clips[s.clip]!;
-    const d = segmentDuration(s);
+    const span = segmentSpan(s);
     const { x, y } = segmentFrame(s);
-    const cc = coverCrop(c.width, c.height, opts.width, opts.height, x, y);
-    inputs.push(...(opts.decodeArgs ?? []), '-ss', n3(s.start), '-t', n3(d + 0.5), '-i', c.path);
-    chains.push(
-      `[${first + i}:v:0]trim=duration=${n3(d)},setpts=PTS-STARTPTS,fps=${opts.fps},` +
-        `scale=${cc.sw}:${cc.sh}:flags=lanczos,crop=${opts.width}:${opts.height}:${cc.x}:${cc.y},setsar=1,format=yuv420p[v${i}]`,
-    );
+    const stab = opts.stabFiles?.[s.id];
+    const speed = s.speed ?? 1;
+    inputs.push(...(opts.decodeArgs ?? []), '-ss', n3(s.start), '-t', n3(span + 0.5), '-i', c.path);
+    const timing = [...(speed !== 1 ? [`setpts=PTS/${speed}`] : []), `fps=${opts.fps}`];
+    const f = [
+      `trim=duration=${n3(span)}`,
+      'setpts=PTS-STARTPTS',
+      ...(stab
+        ? // Stabilisation : sur toutes les images du rush (avant le changement de vitesse et de cadence,
+          // qui décaleraient les images analysées), à la taille de sortie, là où son coût reste raisonnable.
+          [...imageFilters(c, opts.width, opts.height, x, y, [`vidstabtransform=input='${stab}':smoothing=20:optzoom=1:interpol=bicubic`]), ...timing]
+        : [...timing, ...imageFilters(c, opts.width, opts.height, x, y)]),
+      'setsar=1',
+      'format=yuv420p',
+    ];
+    chains.push(`[${first + i}:v:0]${f.join(',')}[v${i}]`);
   });
   chains.push(`${segs.map((_, i) => `[v${i}]`).join('')}concat=n=${segs.length}:v=1:a=0[base]`);
   return { inputs, filter: chains.join(';'), out: 'base', count: segs.length, duration: segs.reduce((a, s) => a + segmentDuration(s), 0) };
 }
 
 /** Heure réelle (UTC, ms) à un instant du montage, ou undefined si le rush n'a pas d'heure. */
+/**
+ * Filtres ffmpeg d'une image de rush vers l'image de sortie : rotation/miroir, mise à l'échelle
+ * et découpe au cadrage (x, y), puis horizon et couleurs. Commun à l'export, à la couverture
+ * et à l'image de contrôle.
+ */
+export function imageFilters(
+  clip: { width: number; height: number; adjust?: ClipAdjust },
+  width: number,
+  height: number,
+  x = 0.5,
+  y = 0.5,
+  /** Filtres à placer après la mise à l'échelle, avant la découpe (stabilisation). */
+  beforeCrop: string[] = [],
+): string[] {
+  const size = displaySize(clip.width, clip.height, clip.adjust);
+  const cc = coverCrop(size.width, size.height, width, height, x, y);
+  return [
+    ...orientFilters(clip.adjust),
+    `scale=${cc.sw}:${cc.sh}:flags=lanczos`,
+    ...beforeCrop,
+    `crop=${width}:${height}:${cc.x}:${cc.y}`,
+    ...finishFilters(clip.adjust, width, height),
+  ];
+}
+
 export function montageUtc(segments: Segment[], clips: ClipInfo[], offsetSec: number, t: number): number | undefined {
   const loc = locateInMontage(segments, t);
   const s = loc && segments[loc.index];

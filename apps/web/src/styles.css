@@ -390,3 +390,20 @@ h2.sub { margin: 16px 0 6px; }
 .jobs .counter-bar { margin: 2px 0; }
 .framing { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); }
 .framing input { width: 110px; accent-color: var(--accent); }
+
+/* --- Image (retouches) --- */
+.thumb { position: absolute; top: 0; height: 100%; overflow: hidden; pointer-events: none; }
+.thumb img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.mt-seg .thumb img { opacity: 0.85; }
+.mt-speed { position: absolute; right: 4px; bottom: 3px; font-size: 10px; font-weight: 700; padding: 0 4px; border-radius: 3px; background: rgba(0, 0, 0, 0.65); color: #ffd166; pointer-events: none; }
+.image-panel { display: grid; gap: 10px; }
+.image-panel h3 { margin: 6px 0 0; }
+.image-panel .small { font-size: 12px; margin: 0; }
+.adj-group { display: grid; gap: 4px; }
+.adj-buttons { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.adj-buttons button.active { background: var(--accent); border-color: var(--accent); color: #111; }
+.adj-label { font-size: 12px; color: var(--muted); }
+.adj-slider { display: grid; grid-template-columns: 80px 1fr 52px; align-items: center; gap: 8px; }
+.adj-slider input { width: 100%; accent-color: var(--accent); }
+.adj-value { font-size: 12px; text-align: right; font-variant-numeric: tabular-nums; }
+.adj-stab { align-items: flex-start; }
