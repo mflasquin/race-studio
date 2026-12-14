@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   adjustToDuration,
+  duplicateSegment,
   isChronological,
   locateInMontage,
   moveSegment,
@@ -79,4 +80,14 @@ test('déplacer un extrait dans la liste', () => {
   const list = [seg('a', 'c2', 0, 5), seg('b', 'c2', 10, 15), seg('c', 'c3', 0, 5)];
   assert.deepEqual(moveSegment(list, 0, 2).map((s) => s.id), ['b', 'c', 'a']);
   assert.deepEqual(moveSegment(list, 2, 0).map((s) => s.id), ['c', 'a', 'b']);
+});
+
+test('dupliquer un extrait : copie juste après, sans bouche-trou', () => {
+  const list = [seg('a', 'c2', 0, 5, { filler: true, label: 'Départ' }), seg('b', 'c2', 10, 15)];
+  const r = duplicateSegment(list, 'a')!;
+  assert.equal(r.segments.length, 3);
+  assert.equal(r.segments[1]!.id, r.id);
+  assert.notEqual(r.id, 'a');
+  assert.deepEqual({ ...r.segments[1]!, id: 'x' }, { id: 'x', clip: 'c2', start: 0, end: 5, label: 'Départ' });
+  assert.equal(duplicateSegment(list, 'zz'), undefined);
 });

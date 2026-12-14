@@ -24,6 +24,8 @@ interface Props {
   onTrim: (segment: Segment, edge: 'start' | 'end', done: boolean) => void;
   onMove: (from: number, to: number) => void;
   onLockedMove: () => void;
+  /** Clic droit sur un morceau. */
+  onMenu: (id: string, x: number, y: number) => void;
 }
 
 const TICKS = [1, 2, 5, 10, 15, 30, 60, 120, 300, 600];
@@ -159,6 +161,10 @@ export function MontageTimeline(p: Props) {
                   onPointerDown={(e) => segDown(e, i, 'move')}
                   onPointerMove={segMove}
                   onPointerUp={segUp}
+                  onContextMenu={(e) => {
+                    e.preventDefault();
+                    p.onMenu(s.id, e.clientX, e.clientY);
+                  }}
                 >
                   <SegThumbs seg={s} k={k} info={thumbs[s.clip]} />
                   <span className="mt-seg-name">

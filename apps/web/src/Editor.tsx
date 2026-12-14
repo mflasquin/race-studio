@@ -3,6 +3,7 @@ import {
   adjustToDuration,
   buildTrack,
   clipTimeToUtc,
+  duplicateSegment,
   defaultLayout,
   FORMAT_IDS,
   FORMATS,
@@ -71,6 +72,7 @@ export function Editor({ view, onClose, onReload }: Props) {
   const [selectedId, setSelectedId] = useState<string>();
   const [markIn, setMarkIn] = useState<number>();
   const [notice, setNotice] = useState<string>();
+  const [menu, setMenu] = useState<{ id: string; x: number; y: number }>();
   const videoRef = useRef<HTMLVideoElement>(null);
   const pendingSeek = useRef<number | undefined>(undefined);
   const wantPlay = useRef(false);
@@ -358,6 +360,25 @@ export function Editor({ view, onClose, onReload }: Props) {
     flash('Extrait coupé en deux.');
   }
 
+  // --- Menu clic droit d'un morceau ---
+  function openMenu(id: string, x: number, y: number) {
+    setSelectedId(id);
+    setMenu({ id, x, y });
+  }
+
+  function duplicate(id: string) {
+    const r = duplicateSegment(segments, id);
+    if (!r) return;
+    setSegments(r.segments);
+    setSelectedId(r.id);
+    flash('Morceau dupliqué : la copie est juste après l’original.');
+  }
+
+  function removeSegment(id: string) {
+    setSegments(segments.filter((s) => s.id !== id));
+    if (selectedId === id) setSelectedId(undefined);
+  }
+
   function deleteSelected() {
     if (!selectedId) return;
     setSegments(segments.filter((s) => s.id !== selectedId));
@@ -427,6 +448,7 @@ export function Editor({ view, onClose, onReload }: Props) {
         e.preventDefault();
         deleteSelected();
       } else if (e.code === 'Escape') {
+        setMenu(undefined);
         setMarkIn(undefined);
         setSelectedId(undefined);
       }
@@ -558,6 +580,7 @@ export function Editor({ view, onClose, onReload }: Props) {
           onSeek={seekRush}
           onSelect={setSelectedId}
           onSegmentChange={onSegmentDrag}
+          onMenu={openMenu}
         />
 
         <MontageTimeline
@@ -576,6 +599,7 @@ export function Editor({ view, onClose, onReload }: Props) {
           onSelect={setSelectedId}
           onTrim={onMontageTrim}
           onMove={(from, to) => setSegments(moveSegment(segments, from, to), { sort: false })}
+          onMenu={openMenu}
           onLockedMove={() => flash('Pour changer l’ordre des morceaux, décoche « Ordre chronologique » dans l’onglet Montage.')}
         />
       </section>
@@ -609,6 +633,7 @@ export function Editor({ view, onClose, onReload }: Props) {
                 setProject((p) => ({ ...p, chronoLock: v, segments: v ? sortChronological(p.segments ?? [], clipIds) : p.segments }));
               }}
               onAdjust={adjust}
+              onMenu={openMenu}
             />
           </section>
         )}
@@ -766,6 +791,30 @@ export function Editor({ view, onClose, onReload }: Props) {
           </>
         )}
       </aside>
+
+      {menu && (
+        <div className="menu-backdrop" onPointerDown={() => setMenu(undefined)} onContextMenu={(e) => e.preventDefault()}>
+          <div className="context-menu" style={{ left: menu.x, top: menu.y }} onPointerDown={(e) => e.stopPropagation()}>
+            <button
+              onClick={() => {
+                duplicate(menu.id);
+                setMenu(undefined);
+              }}
+            >
+              Dupliquer
+            </button>
+            <button
+              className="danger"
+              onClick={() => {
+                removeSegment(menu.id);
+                setMenu(undefined);
+              }}
+            >
+              Supprimer <kbd>Suppr</kbd>
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

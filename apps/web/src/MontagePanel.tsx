@@ -18,6 +18,8 @@ interface Props {
   onChange: (segments: Segment[]) => void;
   onChronoLock: (v: boolean) => void;
   onAdjust: () => string | undefined;
+  /** Clic droit sur un morceau. */
+  onMenu: (id: string, x: number, y: number) => void;
 }
 
 /** "1:23,4" : précision au dixième pour caler sur la musique. */
@@ -160,6 +162,10 @@ export function MontagePanel(p: Props) {
               key={s.id}
               className={[s.id === p.selectedId && 'selected', i === p.currentIndex && 'current', p.overlapping.has(s.id) && 'overlap'].filter(Boolean).join(' ')}
               onClick={() => p.onSelect(s.id)}
+              onContextMenu={(e) => {
+                e.preventDefault();
+                p.onMenu(s.id, e.clientX, e.clientY);
+              }}
             >
               <span className="seg-num">{i + 1}</span>
               <div className="seg-main">
@@ -199,7 +205,7 @@ export function MontagePanel(p: Props) {
         </ol>
       )}
       <p className="muted small keys">
-        <kbd>I</kbd> début · <kbd>O</kbd> fin · <kbd>S</kbd> couper · <kbd>Suppr</kbd> supprimer · <kbd>⌘Z</kbd> annuler · <kbd>M</kbd> vidéo sur les rushs ou le montage
+        <kbd>I</kbd> début · <kbd>O</kbd> fin · <kbd>S</kbd> couper · <kbd>Suppr</kbd> supprimer · clic droit : dupliquer · <kbd>⌘Z</kbd> annuler · <kbd>M</kbd> vidéo sur les rushs ou le montage
       </p>
     </div>
   );

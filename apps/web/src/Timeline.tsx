@@ -32,6 +32,8 @@ interface Props {
   onSelect: (id: string | undefined) => void;
   /** Pendant un glisser (true à la fin, pour l'historique d'annulation). */
   onSegmentChange: (segment: Segment, done: boolean) => void;
+  /** Clic droit sur un morceau. */
+  onMenu: (id: string, x: number, y: number) => void;
 }
 
 const TICKS = [1, 2, 5, 10, 15, 30, 60, 120, 300, 600];
@@ -145,6 +147,10 @@ export function Timeline(props: Props) {
                   onPointerDown={(e) => segDown(e, s, 'move')}
                   onPointerMove={segMove}
                   onPointerUp={segUp}
+                  onContextMenu={(e) => {
+                    e.preventDefault();
+                    props.onMenu(s.id, e.clientX, e.clientY);
+                  }}
                 >
                   <span className="tl-seg-name">
                     {segIndex.get(s.id)}

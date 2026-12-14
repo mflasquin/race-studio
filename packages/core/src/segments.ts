@@ -109,6 +109,16 @@ export function adjustToDuration(segments: Segment[], target: number, clipDurati
   };
 }
 
+/** Copie d'un extrait, placée juste après l'original (la copie n'est jamais bouche-trou). */
+export function duplicateSegment(segments: Segment[], id: string): { segments: Segment[]; id: string } | undefined {
+  const i = segments.findIndex((s) => s.id === id);
+  const s = segments[i];
+  if (!s) return undefined;
+  const copy: Segment = { ...s, id: newSegmentId() };
+  delete copy.filler;
+  return { segments: [...segments.slice(0, i + 1), copy, ...segments.slice(i + 1)], id: copy.id };
+}
+
 /** Déplace un extrait dans la liste (de la place `from` à la place `to`). */
 export function moveSegment(segments: Segment[], from: number, to: number): Segment[] {
   const next = [...segments];
