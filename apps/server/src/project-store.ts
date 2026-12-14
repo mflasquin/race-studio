@@ -16,6 +16,7 @@ import {
   type Track,
   type ClipInfo,
   type Project,
+  type ProjectMusic,
 } from '@race-studio/core';
 import { probeClip, probeDuration } from './ffmpeg.ts';
 
@@ -64,7 +65,7 @@ async function scanFolder(folder: string): Promise<Project> {
 
   project.fit = names.find((n) => FIT_EXT.test(n));
   const music = names.find((n) => AUDIO_EXT.test(n));
-  project.musics = music ? [music] : [];
+  project.musics = music ? [{ file: music }] : [];
   project.logo = names.find((n) => IMAGE_EXT.test(n));
   return project;
 }
@@ -147,6 +148,7 @@ export async function saveProject(open: OpenProject, raw: unknown): Promise<Proj
     previewFormat: next.previewFormat,
     chronoLock: next.chronoLock,
     musics: keepKnownMusics(next.musics, open.audio),
+    mix: next.mix,
   };
   open.project.segments = cleanSegments({ ...open.project, segments: next.segments }, open.clips);
   await writeJson(join(open.folder, PROJECT_FILE_NAME), open.project);
@@ -154,8 +156,8 @@ export async function saveProject(open: OpenProject, raw: unknown): Promise<Proj
 }
 
 /** Musiques présentes dans le dossier, dans l'ordre choisi. */
-function keepKnownMusics(list: string[] | undefined, audio: AudioFile[]): string[] {
-  return (list ?? []).filter((m) => audio.some((a) => a.file === m));
+function keepKnownMusics(list: ProjectMusic[] | undefined, audio: AudioFile[]): ProjectMusic[] {
+  return (list ?? []).filter((m) => audio.some((a) => a.file === m.file));
 }
 
 export function workDir(folder: string): string {

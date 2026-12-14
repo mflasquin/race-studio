@@ -1,5 +1,14 @@
 import { useState } from 'react';
-import { formatDuration, MUSIC_CROSSFADE_S, segmentDuration, totalDuration, type ClipInfo, type Segment } from '@race-studio/core';
+import {
+  formatDuration,
+  MUSIC_CROSSFADE_S,
+  segmentDuration,
+  totalDuration,
+  type ClipInfo,
+  type MixSettings,
+  type ProjectMusic,
+  type Segment,
+} from '@race-studio/core';
 
 interface Props {
   segments: Segment[];
@@ -7,9 +16,12 @@ interface Props {
   /** Fichiers audio du dossier. */
   audio: { file: string; duration: number }[];
   /** Musiques choisies, dans l'ordre. */
-  musics: { file: string; duration: number }[];
+  musics: { file: string; duration: number; volume: number }[];
   musicTotal: number;
-  onMusicsChange: (files: string[]) => void;
+  onMusicsChange: (musics: ProjectMusic[]) => void;
+  mix: MixSettings;
+  onMix: (patch: Partial<MixSettings>) => void;
+  sound: 'none' | 'busy' | 'ready' | 'waiting' | 'error';
   chronoLock: boolean;
   selectedId?: string;
   currentIndex?: number;
@@ -49,9 +61,12 @@ export function MontagePanel(p: Props) {
     p.onChange(p.segments.map((s) => (s.id === id ? { ...s, filler: on || undefined } : { ...s, filler: on ? undefined : s.filler })));
   }
 
-  const musicFiles = p.musics.map((m) => m.file);
+  const musicRefs: ProjectMusic[] = p.musics.map((m) => (m.volume !== 1 ? { file: m.file, volume: m.volume } : { file: m.file }));
+  function setMusicVolume(i: number, v: number) {
+    p.onMusicsChange(musicRefs.map((m, j) => (j === i ? (v === 1 ? { file: m.file } : { file: m.file, volume: v }) : m)));
+  }
   function moveMusic(i: number, dir: -1 | 1) {
-    const next = [...musicFiles];
+    const next = [...musicRefs];
     const j = i + dir;
     [next[i], next[j]] = [next[j]!, next[i]!];
     p.onMusicsChange(next);
@@ -91,6 +106,26 @@ export function MontagePanel(p: Props) {
         </div>
       )}
 
+      <h2 className="sub">Son</h2>
+      <div className="mixer">
+        <label>
+          Musique
+          <Volume value={p.mix.music} max={1} onChange={(v) => p.onMix({ music: v })} wide />
+        </label>
+        <label>
+          Son des rushs
+          <Volume value={p.mix.original} max={1} onChange={(v) => p.onMix({ original: v })} wide />
+        </label>
+        <label className="check small">
+          <input type="checkbox" checked={p.mix.normalize} onChange={(e) => p.onMix({ normalize: e.target.checked })} />
+          Égaliser le son des rushs (même niveau partout)
+        </label>
+        <button className="link small" onClick={() => p.onMix({ music: 0.7, original: 0.3, normalize: true })}>
+          Revenir à 70 / 30
+        </button>
+      </div>
+      <p className={`small sound-status ${p.sound}`}>{SOUND_LABEL[p.sound]}</p>
+
       <h2 className="sub">Musiques</h2>
       {p.musics.length > 0 ? (
         <ol className="musics">
@@ -101,13 +136,14 @@ export function MontagePanel(p: Props) {
                 {m.file.replace(/\.[^.]+$/, '')}
               </span>
               <span className="muted small">{fmt(m.duration)}</span>
+              <Volume value={m.volume} max={2} onChange={(v) => setMusicVolume(i, v)} title="Volume de cette musique" />
               <button onClick={() => moveMusic(i, -1)} disabled={i === 0} title="Jouer plus tôt">
                 ↑
               </button>
               <button onClick={() => moveMusic(i, 1)} disabled={i === p.musics.length - 1} title="Jouer plus tard">
                 ↓
               </button>
-              <button onClick={() => p.onMusicsChange(musicFiles.filter((_, j) => j !== i))} title="Retirer">
+              <button onClick={() => p.onMusicsChange(musicRefs.filter((_, j) => j !== i))} title="Retirer">
                 ✕
               </button>
             </li>
@@ -120,7 +156,7 @@ export function MontagePanel(p: Props) {
         <select
           className="add-music"
           value=""
-          onChange={(e) => e.target.value && p.onMusicsChange([...musicFiles, e.target.value])}
+          onChange={(e) => e.target.value && p.onMusicsChange([...musicRefs, { file: e.target.value }])}
         >
           <option value="">+ Ajouter une musique…</option>
           {p.audio.map((a) => (
@@ -181,6 +217,20 @@ export function MontagePanel(p: Props) {
                   {p.overlapping.has(s.id) && <span className="tag warn"> déjà utilisé</span>}
                 </span>
               </div>
+              <div className="seg-sound" onClick={(e) => e.stopPropagation()}>
+                <button
+                  className={`mute${(s.volume ?? 1) === 0 ? ' on' : ''}`}
+                  onClick={() => update(s.id, { volume: (s.volume ?? 1) === 0 ? undefined : 0 })}
+                  title={(s.volume ?? 1) === 0 ? 'Remettre le son de ce morceau' : 'Couper le son de ce morceau'}
+                >
+                  {(s.volume ?? 1) === 0 ? '🔇' : '🔊'}
+                </button>
+                <Volume value={s.volume ?? 1} max={2} onChange={(v) => update(s.id, { volume: v === 1 ? undefined : v })} title="Son original de ce morceau" />
+                <label className="check small" title="La musique descend pendant ce morceau, pour entendre le son original">
+                  <input type="checkbox" checked={!!s.duck} onChange={(e) => update(s.id, { duck: e.target.checked || undefined })} />
+                  baisser la musique
+                </label>
+              </div>
               <div className="seg-actions" onClick={(e) => e.stopPropagation()}>
                 <label className="check small" title="Extrait qui s'allonge ou se raccourcit avec « Ajuster »">
                   <input type="checkbox" checked={!!s.filler} onChange={(e) => setFiller(s.id, e.target.checked)} />
@@ -208,5 +258,23 @@ export function MontagePanel(p: Props) {
         <kbd>I</kbd> début · <kbd>O</kbd> fin · <kbd>S</kbd> couper · <kbd>Suppr</kbd> supprimer · clic droit : dupliquer · <kbd>⌘Z</kbd> annuler · <kbd>M</kbd> vidéo sur les rushs ou le montage
       </p>
     </div>
+  );
+}
+
+const SOUND_LABEL: Record<Props['sound'], string> = {
+  none: 'Le son du montage se prépare dès qu’il y a un morceau.',
+  busy: 'Préparation du son…',
+  ready: 'Son prêt : il est identique à celui de l’export.',
+  waiting: 'Le son attend la fin des copies d’aperçu.',
+  error: 'La préparation du son a échoué (voir le terminal du serveur).',
+};
+
+/** Curseur de volume en pourcentage (double-clic : 100 %). */
+function Volume(p: { value: number; max: number; onChange: (v: number) => void; title?: string; wide?: boolean }) {
+  return (
+    <span className={`volume${p.wide ? ' wide' : ''}`} title={p.title} onDoubleClick={() => p.onChange(Math.min(1, p.max))}>
+      <input type="range" min={0} max={p.max * 100} step={5} value={Math.round(p.value * 100)} onChange={(e) => p.onChange(Number(e.target.value) / 100)} />
+      <span className="small">{Math.round(p.value * 100)} %</span>
+    </span>
   );
 }

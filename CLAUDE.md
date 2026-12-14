@@ -32,7 +32,7 @@ L'utilisateur parle français : répondre en français, simplement, sans jargon.
 - Le serveur arrête ses ffmpeg quand il s'éteint (sinon ils continuent seuls).
 - Extraits (`segments` du projet : `clip`, `start`, `end` dans le rush) : chronologie respectée par défaut (verrou `chronoLock`), 2-3 s avant le départ, pas deux fois la même montée, peu de rushs recadrés, garder le passage sous l'arche d'arrivée. Un extrait « bouche-trou » peut absorber le reste pour tomber pile sur la durée de la musique.
 - Musiques : `musics` du projet, jouées à la suite avec un fondu enchaîné de 2 s ; la durée visée du montage est leur durée totale.
-- Mix par défaut : 70 % musique / 30 % son original. Son original `loudnorm I=-24 TP=-4 LRA=11`, musique avec fondus (0,5 s entrée / 3 s sortie), `amix normalize=0` puis `alimiter` 0,95. L'aperçu audio doit être identique à l'export.
+- Mix par défaut : 70 % musique / 30 % son original. Son original `loudnorm I=-24 TP=-4 LRA=11`, musique avec fondus (0,5 s entrée / 3 s sortie), `amix normalize=0` puis `alimiter` 0,95. Recette unique dans `core/audio.ts` (`buildMixGraph`) : l'aperçu (depuis les copies d'aperçu) et l'export (depuis les originaux) l'utilisent tous les deux.
 - Encodeur choisi automatiquement : VideoToolbox sur Mac (M2 Pro), NVENC sur PC, sinon libx264/libx265.
 - Claude cale les extraits en modifiant le fichier projet JSON (avec planches d'images horodatées toutes les 5 s + résumé du .fit) ; une relecture humaine reste nécessaire.
 - Pas de PowerShell, Python ni Tauri : tout en TypeScript. Les scripts PowerShell du skill race-overlay servent de recette.

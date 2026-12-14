@@ -222,7 +222,7 @@ kbd {
 .tl-head { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: #fff; box-shadow: 0 0 3px #000; pointer-events: none; z-index: 3; }
 
 /* --- Frise du montage --- */
-.montage-inner { height: 114px; }
+.montage-inner { height: 142px; }
 .mt-segments { position: absolute; top: 20px; left: 0; right: 0; height: 56px; }
 .mt-seg {
   position: absolute;
@@ -261,7 +261,12 @@ kbd {
   z-index: 1;
 }
 .mt-drop { position: absolute; top: -2px; bottom: -2px; width: 3px; margin-left: -1px; background: #fff; border-radius: 2px; z-index: 3; }
-.mt-music { position: absolute; top: 82px; left: 0; right: 0; height: 26px; }
+.mt-orig { position: absolute; top: 80px; left: 0; right: 0; height: 22px; }
+.mt-orig-seg { position: absolute; top: 0; height: 100%; background: rgba(140, 180, 255, 0.08); border-right: 1px solid #0e1013; pointer-events: none; overflow: hidden; }
+.mt-orig-seg.muted { background: repeating-linear-gradient(45deg, transparent 0 4px, rgba(255, 93, 93, 0.15) 4px 8px); }
+.mt-music { position: absolute; top: 106px; left: 0; right: 0; height: 30px; }
+.wave { position: absolute; left: 0; top: 0; pointer-events: none; }
+.mt-duck { position: absolute; top: 0; height: 100%; background: rgba(0, 0, 0, 0.55); border-top: 2px solid #ffcf70; pointer-events: none; }
 .mt-track {
   position: absolute;
   top: 0;
@@ -272,7 +277,7 @@ kbd {
   overflow: hidden;
   pointer-events: none;
 }
-.mt-track span { position: absolute; left: 6px; top: 5px; font-size: 11px; white-space: nowrap; color: #bdf3da; }
+.mt-track span { position: absolute; left: 6px; top: 7px; text-shadow: 0 0 3px #000; font-size: 11px; white-space: nowrap; color: #bdf3da; }
 .mt-empty { position: absolute; left: 8px; top: 50%; transform: translateY(-50%); font-size: 12px; color: var(--muted); pointer-events: none; }
 .mt-end { position: absolute; top: 18px; bottom: 0; width: 0; border-left: 2px dashed #ffcf70; pointer-events: none; }
 
@@ -318,7 +323,15 @@ kbd {
 .keys { line-height: 1.9; }
 h2.sub { margin: 16px 0 6px; }
 .musics { list-style: none; padding: 0; margin: 0 0 6px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; }
-.musics li { display: flex; align-items: center; gap: 6px; }
+.musics li { display: grid; grid-template-columns: 22px 1fr auto auto auto auto; grid-template-areas: 'num name name name name name' '. vol dur up down del'; align-items: center; gap: 2px 6px; }
+.musics li > .seg-num { grid-area: num; }
+.musics li > .music-name { grid-area: name; }
+.musics li > .volume { grid-area: vol; }
+.musics li > .volume input[type='range'] { width: 100%; }
+.musics li > .muted { grid-area: dur; }
+.musics li > button:nth-of-type(1) { grid-area: up; }
+.musics li > button:nth-of-type(2) { grid-area: down; }
+.musics li > button:nth-of-type(3) { grid-area: del; }
 .musics button { padding: 1px 7px; font-size: 12px; }
 .music-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; }
 .add-music { width: 100%; }
@@ -338,3 +351,19 @@ h2.sub { margin: 16px 0 6px; }
 .context-menu button { border: none; background: none; text-align: left; padding: 6px 10px; display: flex; justify-content: space-between; gap: 12px; }
 .context-menu button:hover { background: #262b32; }
 .context-menu button.danger { color: var(--error); }
+
+/* --- Son --- */
+.mixer { display: grid; gap: 6px; }
+.mixer > label:not(.check) { display: grid; grid-template-columns: 100px 1fr; align-items: center; gap: 8px; font-size: 13px; }
+.volume { display: inline-flex; align-items: center; gap: 4px; font-variant-numeric: tabular-nums; }
+.volume input[type='range'] { width: 70px; accent-color: var(--accent); }
+.volume.wide input[type='range'] { width: 100%; flex: 1; }
+.volume .small { min-width: 38px; text-align: right; color: var(--muted); }
+.sound-status { color: var(--muted); }
+.sound-status.busy, .sound-status.waiting { color: #ffcf70; }
+.sound-status.ready { color: var(--ok); }
+.sound-status.error { color: var(--error); }
+.seg-sound { grid-column: 2; display: flex; align-items: center; gap: 6px; }
+.seg-sound .mute { padding: 0 5px; font-size: 12px; }
+.seg-sound .mute.on { border-color: var(--error); }
+.seg-sound .check { color: var(--muted); }

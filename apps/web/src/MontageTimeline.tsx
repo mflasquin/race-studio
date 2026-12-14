@@ -1,6 +1,7 @@
 import { useRef, useState, type PointerEvent } from 'react';
 import { formatDuration, MIN_SEGMENT_S, montageStarts, segmentDuration, totalDuration, type ClipInfo, type Segment } from '@race-studio/core';
-import { api } from './api.ts';
+import { api, type Peaks } from './api.ts';
+import { Wave } from './Wave.tsx';
 import { FriseHeader, type ThumbInfo } from './Timeline.tsx';
 import { useZoom } from './useZoom.ts';
 
@@ -11,7 +12,9 @@ interface Props {
   overlapping: Set<string>;
   selectedId?: string;
   /** Musiques à la suite, avec leur début dans le montage. */
-  musics: { file: string; duration: number; start: number }[];
+  musics: { file: string; duration: number; start: number; volume: number }[];
+  /** Formes d'onde : clé `clip:<id>` ou `music:<fichier>`. */
+  peaks: Record<string, Peaks>;
   musicTotal: number;
   /** Tête de lecture dans le montage (absente si la vidéo n'est pas sur un morceau gardé). */
   position?: number;
@@ -179,13 +182,35 @@ export function MontageTimeline(p: Props) {
             {dropX !== undefined && <div className="mt-drop" style={{ left: dropX }} />}
           </div>
 
+          <div className="mt-orig" title="Son des rushs">
+            {segments.map((s, i) => (
+              <div key={s.id} className={`mt-orig-seg${(s.volume ?? 1) === 0 ? ' muted' : ''}`} style={{ left: x(starts[i]!), width: x(segmentDuration(s)) }}>
+                <Wave
+                  peaks={p.peaks[`clip:${s.clip}`]}
+                  from={s.start}
+                  to={s.end}
+                  width={x(segmentDuration(s))}
+                  height={22}
+                  gain={s.volume ?? 1}
+                  color="rgba(140, 180, 255, 0.85)"
+                />
+              </div>
+            ))}
+          </div>
+
           <div className="mt-music">
             {musics.length === 0 && <span className="mt-empty">Pas de musique : ajoute-en dans l'onglet Montage, à droite.</span>}
             {musics.map((m, i) => (
               <div key={`${m.file}-${i}`} className="mt-track" style={{ left: x(m.start), width: x(m.duration) }} title={`${m.file} · ${formatDuration(m.duration)}`}>
+                <Wave peaks={p.peaks[`music:${m.file}`]} from={0} to={m.duration} width={x(m.duration)} height={28} gain={m.volume} color="rgba(62, 207, 142, 0.75)" />
                 <span>♪ {m.file.replace(/\.[^.]+$/, '')}</span>
               </div>
             ))}
+            {segments.map((s, i) =>
+              s.duck ? (
+                <div key={s.id} className="mt-duck" style={{ left: x(starts[i]!), width: x(segmentDuration(s)) }} title="Musique baissée pendant ce morceau" />
+              ) : null,
+            )}
           </div>
 
           {p.musicTotal > 0 && <div className="mt-end" style={{ left: x(total) }} title="Fin du montage" />}

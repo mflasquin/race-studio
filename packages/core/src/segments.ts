@@ -15,6 +15,10 @@ export interface Segment {
    * pour que le montage tombe pile sur la durée de la musique.
    */
   filler?: boolean;
+  /** Volume du son original de ce morceau : 1 = normal (absent), 0 = coupé, jusqu'à 2. */
+  volume?: number;
+  /** Baisser la musique pendant ce morceau (pour entendre le son original). */
+  duck?: boolean;
 }
 
 /** Durée minimale d'un extrait (en dessous, ce n'est plus lisible). */
@@ -170,6 +174,9 @@ export function normalizeSegments(raw: unknown, clipDurations: Record<string, nu
     const s: Segment = { id, clip: r.clip, start, end };
     if (typeof r.label === 'string' && r.label.trim()) s.label = r.label.trim();
     if (r.filler === true) s.filler = true;
+    const vol = Number(r.volume);
+    if (r.volume !== undefined && Number.isFinite(vol) && vol !== 1) s.volume = Math.min(2, Math.max(0, Math.round(vol * 100) / 100));
+    if (r.duck === true) s.duck = true;
     out.push(s);
   }
   return out;

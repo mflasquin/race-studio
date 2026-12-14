@@ -8,6 +8,12 @@ export interface ActivitySummary {
   pointCount: number;
 }
 
+/** Forme d'onde : `rate` valeurs par seconde, de 0 à 255. */
+export interface Peaks {
+  rate: number;
+  peaks: number[];
+}
+
 export interface ProjectView {
   folder: string;
   project: Project;
@@ -37,6 +43,11 @@ export const api = {
   activity: () => call<Activity>('GET', '/api/activity'),
   proxies: () =>
     call<{ states: Record<string, ProxyState>; thumbs: Record<string, { interval: number; count: number }> }>('GET', '/api/proxies'),
+  /** Fabrique (ou retrouve) le son du montage ; null s'il n'y a aucun morceau. */
+  mix: () => call<{ mix: { file: string; duration: number } | null }>('POST', '/api/mix'),
+  mixUrl: (file: string) => `/media/mix/${encodeURIComponent(file)}`,
+  peaksClip: (id: string) => call<Peaks>('GET', `/api/peaks/clip/${encodeURIComponent(id)}`),
+  peaksMusic: (file: string) => call<Peaks>('GET', `/api/peaks/music?file=${encodeURIComponent(file)}`),
   thumbUrl: (id: string, n: number) => `/media/thumb/${encodeURIComponent(id)}/${n}`,
   proxyUrl: (id: string) => `/media/proxy/${encodeURIComponent(id)}`,
 };

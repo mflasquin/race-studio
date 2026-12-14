@@ -19,6 +19,7 @@ import {
   offsetFromMarker,
   overlappingIds,
   recordAt,
+  resolveMix,
   resolveLayout,
   sortChronological,
   splitSegment,
@@ -26,12 +27,14 @@ import {
   WIDGET_LABELS,
   type Activity,
   type FormatId,
+  type MixSettings,
   type Project,
+  type ProjectMusic,
   type ProxyState,
   type Segment,
   type WidgetBox,
 } from '@race-studio/core';
-import { api, type ProjectView } from './api.ts';
+import { api, type Peaks, type ProjectView } from './api.ts';
 import { Stage } from './Stage.tsx';
 import { Timeline, type ThumbInfo } from './Timeline.tsx';
 import { MontagePanel } from './MontagePanel.tsx';
@@ -113,11 +116,58 @@ export function Editor({ view, onClose, onReload }: Props) {
 
   // --- Musiques : à la suite, avec un fondu enchaîné ---
   const musics = useMemo(() => {
-    const list = (project.musics ?? []).flatMap((f) => view.audio.filter((a) => a.file === f).slice(0, 1));
+    const list = (project.musics ?? []).flatMap((m) =>
+      view.audio.filter((a) => a.file === m.file).slice(0, 1).map((a) => ({ ...a, volume: m.volume ?? 1 })),
+    );
     const plan = musicPlan(list.map((m) => m.duration));
     return { list: list.map((m, i) => ({ ...m, start: plan.starts[i]! })), total: plan.total };
   }, [project.musics, view.audio]);
-  const setMusics = (files: string[]) => setProject((p) => ({ ...p, musics: files }));
+  const setMusics = (next: ProjectMusic[]) => setProject((p) => ({ ...p, musics: next }));
+  const mix = resolveMix(project.mix);
+  const setMix = (patch: Partial<MixSettings>) => setProject((p) => ({ ...p, mix: { ...resolveMix(p.mix), ...patch } }));
+
+  // --- Son du montage : fabriqué par le serveur avec la recette de l'export ---
+  const audioRef = useRef<HTMLAudioElement>(null);
+  const [mixFile, setMixFile] = useState<string>();
+  const [sound, setSound] = useState<'none' | 'busy' | 'ready' | 'waiting' | 'error'>('none');
+  const mixSeq = useRef(0);
+
+  // Formes d'onde des rushs utilisés et des musiques, chargées une fois.
+  const [peaks, setPeaks] = useState<Record<string, Peaks>>({});
+  const peaksAsked = useRef(new Set<string>());
+  const peakKeys = [
+    ...new Set([
+      ...segments.filter((s) => proxies[s.clip]?.status === 'ready').map((s) => `clip:${s.clip}`),
+      ...musics.list.map((m) => `music:${m.file}`),
+    ]),
+  ].join('|');
+  useEffect(() => {
+    for (const key of peakKeys ? peakKeys.split('|') : []) {
+      if (peaksAsked.current.has(key)) continue;
+      peaksAsked.current.add(key);
+      const [kind, ...rest] = key.split(':');
+      const name = rest.join(':');
+      (kind === 'clip' ? api.peaksClip(name) : api.peaksMusic(name))
+        .then((pk) => setPeaks((prev) => ({ ...prev, [key]: pk })))
+        .catch(() => peaksAsked.current.delete(key));
+    }
+  }, [peakKeys]);
+  const soundKey = JSON.stringify([project.segments, project.musics, project.mix]);
+  const lastSoundKey = useRef<string | undefined>(undefined);
+
+  const refreshMix = useCallback(async () => {
+    const seq = ++mixSeq.current;
+    setSound('busy');
+    try {
+      const { mix: m } = await api.mix();
+      if (seq !== mixSeq.current) return;
+      setMixFile(m?.file);
+      setSound(m ? 'ready' : 'none');
+    } catch (e) {
+      if (seq !== mixSeq.current) return;
+      setSound(/pas toutes prêtes/.test((e as Error).message) ? 'waiting' : 'error');
+    }
+  }, []);
   const dragRecorded = useRef(false);
 
   const setSegments = useCallback(
@@ -174,9 +224,29 @@ export function Editor({ view, onClose, onReload }: Props) {
       firstSave.current = false;
       return;
     }
-    const t = setTimeout(() => void api.save(project).catch(() => flash("L'enregistrement a échoué.")), 400);
+    const t = setTimeout(() => {
+      api
+        .save(project)
+        .then(() => {
+          // Le son n'est refait que si un réglage qui le touche a changé.
+          if (lastSoundKey.current !== soundKey) {
+            lastSoundKey.current = soundKey;
+            void refreshMix();
+          }
+        })
+        .catch(() => flash("L'enregistrement a échoué."));
+    }, 400);
     return () => clearTimeout(t);
-  }, [project]);
+  }, [project]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Son au chargement, et de nouveau quand les copies d'aperçu attendues sont prêtes.
+  const readyIds = Object.entries(proxies).filter(([, st]) => st.status === 'ready').length;
+  useEffect(() => {
+    if (lastSoundKey.current === undefined || sound === 'waiting') {
+      lastSoundKey.current = soundKey;
+      void refreshMix();
+    }
+  }, [readyIds]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const ready = clip ? proxies[clip.id]?.status === 'ready' : false;
 
@@ -240,6 +310,23 @@ export function Editor({ view, onClose, onReload }: Props) {
     [clipIds, goTo, segments],
   );
 
+  /** Montage : le son (fabriqué d'un bloc) suit l'image ; il attend quand la vidéo charge le rush suivant. */
+  const syncSound = useCallback(() => {
+    const a = audioRef.current;
+    const v = videoRef.current;
+    if (!a) return;
+    const { mode: m, segments: segs, clipId, mStarts: ms } = live.current;
+    const s = segs[montageIdx.current];
+    const loading = !v || pendingSeek.current !== undefined || v.readyState < 2 || v.paused;
+    if (m !== 'montage' || !s || s.clip !== clipId || loading) {
+      if (!a.paused) a.pause();
+      return;
+    }
+    const target = ms[montageIdx.current]! + Math.max(0, v.currentTime - s.start);
+    if (Math.abs(a.currentTime - target) > 0.12) a.currentTime = target;
+    if (a.paused && a.readyState >= 2) void a.play().catch(() => undefined);
+  }, []);
+
   const togglePlay = useCallback(() => {
     const v = videoRef.current;
     if (!v || !ready) return;
@@ -254,11 +341,14 @@ export function Editor({ view, onClose, onReload }: Props) {
       }
     }
     void v.play();
-  }, [clipIds, curIdx, mode, playSegment, position, ready, segments, starts]);
+    // Lancé ici, pendant le clic : le navigateur accepte de jouer le son.
+    syncSound();
+  }, [clipIds, curIdx, mode, playSegment, position, ready, segments, starts, syncSound]);
 
   // Refs pour la boucle d'affichage (elle tourne en dehors du rendu React).
-  const live = useRef({ mode, segments, clipId: clip?.id, playSegment });
-  live.current = { mode, segments, clipId: clip?.id, playSegment };
+  const live = useRef({ mode, segments, clipId: clip?.id, playSegment, mStarts: [] as number[] });
+  live.current = { mode, segments, clipId: clip?.id, playSegment, mStarts: montageStarts(segments) };
+
 
   /** En mode montage : passe à l'extrait suivant, ou s'arrête après le dernier. */
   const advanceIfNeeded = useCallback((ended = false) => {
@@ -283,11 +373,25 @@ export function Editor({ view, onClose, onReload }: Props) {
     const tick = () => {
       if (videoRef.current) setTime(videoRef.current.currentTime);
       advanceIfNeeded();
+      syncSound();
       raf = requestAnimationFrame(tick);
     };
     raf = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(raf);
-  }, [playing, advanceIfNeeded]);
+    return () => {
+      cancelAnimationFrame(raf);
+      syncSound();
+    };
+  }, [playing, advanceIfNeeded, syncSound]);
+
+  // En montage, le son vient du son fabriqué : la vidéo est muette.
+  useEffect(() => {
+    if (videoRef.current) videoRef.current.muted = mode === 'montage';
+  });
+
+  // Pause, ou retour aux rushs : le son du montage s'arrête.
+  useEffect(() => {
+    if (!playing || mode !== 'montage') audioRef.current?.pause();
+  }, [playing, mode]);
 
   function onLoaded() {
     const v = videoRef.current;
@@ -522,6 +626,7 @@ export function Editor({ view, onClose, onReload }: Props) {
               onSeeked={() => videoRef.current && setTime(videoRef.current.currentTime)}
               onEnded={onEnded}
               onClick={togglePlay}
+              muted={mode === 'montage'}
               preload="auto"
             />
           ) : (
@@ -536,6 +641,7 @@ export function Editor({ view, onClose, onReload }: Props) {
             </div>
           )}
         </Stage>
+        {mixFile && <audio ref={audioRef} src={api.mixUrl(mixFile)} preload="auto" />}
 
         <div className="transport">
           <button onClick={togglePlay} disabled={!ready} className="play">
@@ -591,6 +697,7 @@ export function Editor({ view, onClose, onReload }: Props) {
           selectedId={selectedId}
           musics={musics.list}
           musicTotal={musics.total}
+          peaks={peaks}
           position={montageTime}
           playing={playing}
           active={mode === 'montage'}
@@ -623,6 +730,9 @@ export function Editor({ view, onClose, onReload }: Props) {
               musics={musics.list}
               musicTotal={musics.total}
               onMusicsChange={setMusics}
+              mix={mix}
+              onMix={setMix}
+              sound={sound}
               chronoLock={chronoLock}
               selectedId={selectedId}
               currentIndex={curIdx >= 0 ? curIdx : undefined}
@@ -803,6 +913,24 @@ export function Editor({ view, onClose, onReload }: Props) {
             >
               Dupliquer
             </button>
+            {(() => {
+              const seg = segments.find((x) => x.id === menu.id);
+              if (!seg) return null;
+              const patch = (change: Partial<Segment>) => {
+                setSegments(segments.map((x) => (x.id === seg.id ? { ...x, ...change } : x)));
+                setMenu(undefined);
+              };
+              return (
+                <>
+                  <button onClick={() => patch({ volume: (seg.volume ?? 1) === 0 ? undefined : 0 })}>
+                    {(seg.volume ?? 1) === 0 ? 'Remettre le son' : 'Couper le son'}
+                  </button>
+                  <button onClick={() => patch({ duck: seg.duck ? undefined : true })}>
+                    {seg.duck ? 'Musique normale' : 'Baisser la musique ici'}
+                  </button>
+                </>
+              );
+            })()}
             <button
               className="danger"
               onClick={() => {

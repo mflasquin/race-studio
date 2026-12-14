@@ -11,6 +11,28 @@ export function killRunningFfmpeg(): void {
   for (const p of running) p.kill('SIGKILL');
 }
 
+/**
+ * Lance ffmpeg et attend la fin. `onStart` reçoit le processus (pour pouvoir l'arrêter).
+ * Sortie standard renvoyée si `capture` (ex. échantillons audio bruts).
+ */
+export function runFfmpeg(args: string[], opts: { capture?: boolean; onStart?: (p: ChildProcess) => void } = {}): Promise<Buffer> {
+  return new Promise((resolve, reject) => {
+    const p = spawn('ffmpeg', ['-hide_banner', '-v', 'error', ...args], { stdio: ['ignore', opts.capture ? 'pipe' : 'ignore', 'pipe'] });
+    running.add(p);
+    opts.onStart?.(p);
+    const chunks: Buffer[] = [];
+    let err = '';
+    p.stdout?.on('data', (d: Buffer) => chunks.push(d));
+    p.stderr!.on('data', (d: Buffer) => (err = (err + d.toString()).slice(-3000)));
+    p.on('error', reject);
+    p.on('close', (code, signal) => {
+      running.delete(p);
+      if (code === 0) resolve(Buffer.concat(chunks));
+      else reject(new Error(signal ? 'arrêté' : `ffmpeg : ${err.trim().split('\n').slice(-3).join(' ') || code}`));
+    });
+  });
+}
+
 export interface Encoders {
   h264: string;
   hevc: string;

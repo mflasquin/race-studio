@@ -2,6 +2,7 @@
 // Les chemins sont relatifs à ce dossier. Claude pourra plus tard modifier ce fichier.
 
 import { normalizeSegments, type Segment } from './segments.ts';
+import { resolveMix, type MixSettings } from './audio.ts';
 import { FORMAT_IDS, isFormatId, resolveLayout, type FormatId, type Layouts } from './layout.ts';
 
 export const PROJECT_FILE_NAME = 'race-studio.json';
@@ -13,6 +14,13 @@ export interface ProjectClip {
   id: string;
   /** Chemin du rush, relatif au dossier du projet. */
   file: string;
+}
+
+export interface ProjectMusic {
+  /** Fichier audio, relatif au dossier du projet. */
+  file: string;
+  /** Volume propre à cette musique (1 = normal, absent), jusqu'à 2. */
+  volume?: number;
 }
 
 export interface SyncSettings {
@@ -32,7 +40,9 @@ export interface Project {
   clips: ProjectClip[];
   fit?: string;
   /** Musiques, jouées à la suite dans cet ordre (voir music.ts). */
-  musics?: string[];
+  musics?: ProjectMusic[];
+  /** Réglages du mélange (absent = défaut 70/30, son des rushs égalisé). */
+  mix?: MixSettings;
   logo?: string;
   sync: SyncSettings;
   /** Placement des widgets, par format d'export (absent = mise en page par défaut). */
@@ -112,7 +122,13 @@ export function normalizeProject(raw: unknown, fallbackName: string): Project {
   if (r.chronoLock === false) project.chronoLock = false;
   // Ancien format : une seule musique dans "music".
   const musics = Array.isArray(r.musics) ? r.musics : typeof r.music === 'string' && r.music ? [r.music] : [];
-  project.musics = musics.filter((m): m is string => typeof m === 'string' && !!m);
+  project.musics = musics.flatMap((m): ProjectMusic[] => {
+    const file = typeof m === 'string' ? m : (m as ProjectMusic | undefined)?.file;
+    if (typeof file !== 'string' || !file) return [];
+    const vol = Number((m as ProjectMusic).volume);
+    return [typeof m === 'object' && Number.isFinite(vol) && vol !== 1 ? { file, volume: Math.min(2, Math.max(0, vol)) } : { file }];
+  });
+  if (r.mix && typeof r.mix === 'object') project.mix = resolveMix(r.mix as Partial<MixSettings>);
   for (const key of ['fit', 'logo'] as const) {
     if (typeof r[key] === 'string' && r[key]) project[key] = r[key] as string;
   }

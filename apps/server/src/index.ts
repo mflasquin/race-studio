@@ -1,3 +1,4 @@
+import { join } from 'node:path';
 import Fastify from 'fastify';
 import fastifyStatic from '@fastify/static';
 import { CORE_VERSION, isFormatId } from '@race-studio/core';
@@ -5,6 +6,7 @@ import { detectEncoders, killRunningFfmpeg } from './ffmpeg.ts';
 import { listRecent, openProject, saveProject, type OpenProject } from './project-store.ts';
 import { ProxyQueue } from './proxies.ts';
 import { registerOverlayFonts, renderCheckFrame } from './render.ts';
+import { SoundStore } from './sound.ts';
 
 // Petit serveur local : lit les fichiers du projet et lance ffmpeg.
 const PORT = Number(process.env.PORT ?? 4300);
@@ -15,6 +17,7 @@ await app.register(fastifyStatic, { root: process.cwd(), serve: false });
 
 let current: OpenProject | undefined;
 let proxies: ProxyQueue | undefined;
+let sound: SoundStore | undefined;
 
 function requireProject(): OpenProject {
   if (!current) throw Object.assign(new Error('Aucun projet ouvert.'), { statusCode: 409 });
@@ -50,6 +53,7 @@ async function open(folder: string): Promise<OpenProject> {
   if (!proxies || current?.folder !== opened.folder) {
     proxies?.stop();
     proxies = new ProxyQueue(opened.folder, (msg) => app.log.info(msg));
+    sound = new SoundStore(opened.folder);
   }
   current = opened;
   await proxies.ensure(opened.clips);
@@ -97,6 +101,35 @@ app.get<{ Params: { id: string; n: string } }>('/media/thumb/:id/:n', async (req
   const index = Number(n);
   if (!proxies?.hasThumbs(id) || !Number.isInteger(index) || index < 1) return reply.code(404).send({ error: 'Vignette absente.' });
   return reply.header('cache-control', 'max-age=3600').sendFile(`${String(index).padStart(5, '0')}.jpg`, proxies.thumbDir(id));
+});
+
+/** Son du montage pour l'aperçu (même recette que l'export), fabriqué à la demande. */
+app.post('/api/mix', async () => {
+  const p = requireProject();
+  if (!proxies || !sound) throw Object.assign(new Error('Aucun projet ouvert.'), { statusCode: 409 });
+  return { mix: await sound.mix(p, proxies) };
+});
+
+app.get<{ Params: { file: string } }>('/media/mix/:file', async (req, reply) => {
+  requireProject();
+  const file = req.params.file;
+  if (!sound || !/^mix-[0-9a-f]+\.m4a$/.test(file)) return reply.code(404).send({ error: 'Son introuvable.' });
+  return reply.header('cache-control', 'max-age=3600').sendFile(file, sound.dir());
+});
+
+/** Formes d'onde : son d'un rush (depuis sa copie d'aperçu) ou d'une musique. */
+app.get<{ Params: { id: string } }>('/api/peaks/clip/:id', async (req) => {
+  requireProject();
+  const id = req.params.id;
+  if (!proxies?.isReady(id) || !sound) throw Object.assign(new Error("Copie d'aperçu pas encore prête."), { statusCode: 409 });
+  return sound.peaks(join(proxies.dir(), proxies.fileName(id)), `clip:${id}`);
+});
+
+app.get<{ Querystring: { file?: string } }>('/api/peaks/music', async (req) => {
+  const p = requireProject();
+  const a = p.audio.find((x) => x.file === req.query.file);
+  if (!a || !sound) throw Object.assign(new Error('Musique inconnue.'), { statusCode: 404 });
+  return sound.peaks(join(p.folder, a.file), `music:${a.file}`);
 });
 
 app.get<{ Params: { id: string } }>('/media/proxy/:id', async (req, reply) => {
