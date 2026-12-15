@@ -14,5 +14,7 @@ export * from './export.ts';
 export * from './adjust.ts';
 export * from './propose.ts';
 export * from './grade.ts';
+export * from './autosync.ts';
+export * from './strava.ts';
 
-export const CORE_VERSION = '0.9.0';
+export const CORE_VERSION = '0.10.0';

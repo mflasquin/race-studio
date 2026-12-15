@@ -12,6 +12,8 @@ export interface FitRecord {
   alt?: number;
   /** Fréquence cardiaque en bpm. */
   hr?: number;
+  /** Cadence en pas par minute (les deux pieds). */
+  cad?: number;
 }
 
 export interface Activity {
@@ -54,6 +56,8 @@ export function parseFit(bytes: Uint8Array): Activity {
     const alt = m.enhancedAltitude ?? m.altitude;
     if (alt !== undefined) r.alt = alt;
     if (m.heartRate !== undefined) r.hr = m.heartRate;
+    // Course à pied : le .fit compte les foulées d'un pied par minute ; on veut les pas des deux pieds.
+    if (m.cadence !== undefined && m.cadence > 0) r.cad = (m.cadence + (m.fractionalCadence ?? 0)) * 2;
     records.push(r);
   }
   if (records.length === 0) throw new Error('Le .fit ne contient aucun point.');

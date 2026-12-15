@@ -9,6 +9,7 @@ import {
   PRESET_IDS,
   PRESETS,
   resolveExportSettings,
+  STRAVA_VIDEO_S,
   TITLE_DEFAULT_S,
   type ExportPrefs,
   type ExportSettings,
@@ -49,6 +50,7 @@ export function ExportPanel(p: Props) {
   const [jobs, setJobs] = useState<ExportJob[]>([]);
   const [message, setMessage] = useState<string>();
   const [targetMB, setTargetMB] = useState('');
+  const [stravaFormat, setStravaFormat] = useState<FormatId>('portrait45');
 
   const setPrefs = (patch: Partial<ExportPrefs>) => p.setProject((pr) => ({ ...pr, exportPrefs: { ...(pr.exportPrefs ?? DEFAULT_PREFS), ...patch } }));
   const togglePreset = (id: PresetId, on: boolean) =>
@@ -101,6 +103,29 @@ export function ExportPanel(p: Props) {
       const { file } = await api.cover(p.montageTime, p.previewFormat);
       setMessage(`Image enregistrée : ${file}`);
       await api.reveal(file);
+    } catch (e) {
+      setMessage((e as Error).message);
+    }
+  }
+
+  // Strava : fichiers à joindre soi-même à l'activité (aucune connexion au compte Strava).
+  async function stravaImage() {
+    if (p.montageTime === undefined) return setMessage("Clique dans la frise du montage sur l'image à mettre en fond.");
+    try {
+      const { file } = await api.stravaImage(p.montageTime);
+      setMessage(`Image Strava enregistrée : ${file}`);
+      await api.reveal(file);
+    } catch (e) {
+      setMessage((e as Error).message);
+    }
+  }
+
+  async function stravaVideo() {
+    setMessage(undefined);
+    try {
+      // Strava recompresse la vidéo : 1080p à 30 i/s suffit, le fichier reste léger à envoyer.
+      await api.stravaVideo({ format: stravaFormat, shortSide: 1080, fps: 30, codec: 'h264', bitrateMbps: 10, overlay: prefs.overlay, music: prefs.music, title: false });
+      await refresh();
     } catch (e) {
       setMessage((e as Error).message);
     }
@@ -229,6 +254,29 @@ export function ExportPanel(p: Props) {
       <button className="link small" onClick={() => void cover()}>
         Image de couverture à cet instant ({FORMATS[p.previewFormat].label})
       </button>
+      <h2 className="sub">Strava</h2>
+      <div className="strava">
+        <p className="muted small">
+          Deux fichiers à joindre toi-même à ton activité Strava (rien n'est envoyé) : une image avec le parcours et tes chiffres, et une
+          vidéo courte (Strava coupe après 30 s).
+        </p>
+        <button onClick={() => void stravaImage()} disabled={!p.hasTrack}>
+          Image récap (fond : l'image à cet instant)
+        </button>
+        <div className="strava-video">
+          <button onClick={() => void stravaVideo()} disabled={p.duration <= 0}>
+            Vidéo de {Math.round(STRAVA_VIDEO_S)} s
+          </button>
+          <select value={stravaFormat} onChange={(e) => setStravaFormat(e.target.value as FormatId)}>
+            {FORMAT_IDS.map((f) => (
+              <option key={f} value={f}>
+                {FORMATS[f].label}
+              </option>
+            ))}
+          </select>
+        </div>
+        <p className="muted small">Vidéo : le départ, quelques morceaux pris dans tout le montage, et l'arrivée. Widgets et musique selon les options ci-dessus.</p>
+      </div>
       {message && <p className="small warn-text">{message}</p>}
 
       {jobs.length > 0 && (

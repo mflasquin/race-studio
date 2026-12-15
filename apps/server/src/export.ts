@@ -9,6 +9,10 @@ import {
   effectiveAdjusts,
   buildVideoGraph,
   drawOverlay,
+  drawRecap,
+  raceSummary,
+  stravaHighlight,
+  totalDuration as montageLength,
   drawTitle,
   imageFilters,
   coverWidth,
@@ -80,6 +84,21 @@ async function loadLogo(p: OpenProject): Promise<{ img: Image; width: number; he
   }
 }
 
+/**
+ * Une image d'un rush (PNG), filtres appliqués. Tout à la fin d'un rush, la piste vidéo peut s'arrêter
+ * un peu avant le fichier et ffmpeg ne rend alors rien : on recule un peu et on réessaie.
+ */
+async function grabFrame(path: string, at: number, vf: string): Promise<Buffer> {
+  for (const back of [0, 0.25, 1]) {
+    const png = await runFfmpeg(
+      ['-ss', Math.max(0, at - back).toFixed(3), '-i', path, '-frames:v', '1', '-vf', vf, '-f', 'image2pipe', '-c:v', 'png', '-'],
+      { capture: true },
+    );
+    if (png.length > 0) return png;
+  }
+  throw new Error("Impossible de lire l'image à cet instant du rush.");
+}
+
 /** File des exports : une vidéo à la fois, dans l'ordre demandé. */
 export class ExportQueue {
   private jobs: ExportJob[] = [];
@@ -97,7 +116,8 @@ export class ExportQueue {
     return this.jobs;
   }
 
-  add(p: OpenProject, items: { label: string; settings: ExportSettings }[]): ExportJob[] {
+  /** `project` : montage à exporter à la place du montage actuel (ex. la version courte pour Strava). */
+  add(p: OpenProject, items: { label: string; settings: ExportSettings; project?: Project }[]): ExportJob[] {
     const base = slug(p.project.name) || 'montage';
     const added = items.map((it) => {
       const suffix = [slug(it.label), it.settings.overlay ? '' : 'sans-widgets', it.settings.music ? '' : 'sans-musique'].filter(Boolean).join('_');
@@ -110,7 +130,7 @@ export class ExportQueue {
         progress: 0,
       };
       // On exporte le montage tel qu'il est au moment du clic.
-      this.snapshots.set(job.id, structuredClone(p.project));
+      this.snapshots.set(job.id, structuredClone(it.project ?? p.project));
       return job;
     });
     this.jobs.push(...added);
@@ -370,10 +390,7 @@ export async function renderCover(p: OpenProject, t: number, format: FormatId, s
   const f = segmentFrame(seg);
   const adjust = effectiveAdjusts(p.project.clips, p.project.grade)[clip.id];
   const vf = imageFilters({ ...clip, adjust }, width, height, f.x, f.y).join(',');
-  const png = await runFfmpeg(
-    ['-ss', loc.clipTime.toFixed(3), '-i', join(p.folder, clip.file), '-frames:v', '1', '-vf', vf, '-f', 'image2pipe', '-c:v', 'png', '-'],
-    { capture: true },
-  );
+  const png = await grabFrame(join(p.folder, clip.file), loc.clipTime, vf);
   const canvas = createCanvas(width, height);
   const ctx = canvas.getContext('2d');
   ctx.drawImage(await loadImage(png), 0, 0, width, height);
@@ -385,4 +402,46 @@ export async function renderCover(p: OpenProject, t: number, format: FormatId, s
   const name = `${slug(p.project.name) || 'montage'}_couverture_${format}.png`;
   await writeFile(join(p.folder, EXPORT_DIR, name), await canvas.encode('png'));
   return join(EXPORT_DIR, name);
+}
+
+/** Date de la course en clair (« samedi 13 décembre 2026 »), d'après la montre. */
+function raceDate(p: OpenProject): string | undefined {
+  if (!p.activity) return undefined;
+  return new Date(p.activity.startMs).toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+}
+
+/**
+ * Image récapitulative pour Strava (4:5, 1080 × 1350) : l'image du montage à l'instant t, sans widgets,
+ * avec le titre, le parcours et les chiffres de la course (core/draw.ts, drawRecap).
+ */
+export async function renderStravaCard(p: OpenProject, t: number): Promise<string> {
+  if (!p.track) throw Object.assign(new Error('Pas de fichier .fit de la montre : pas de chiffres à afficher.'), { statusCode: 400 });
+  registerOverlayFonts();
+  const segs = p.project.segments ?? [];
+  const loc = locateInMontage(segs, Math.max(0, t));
+  const seg = loc && segs[loc.index];
+  const clip = seg && p.clips.find((c) => c.id === seg.clip);
+  if (!loc || !seg || !clip) throw Object.assign(new Error("Place la tête de lecture du montage sur l'image à mettre en fond."), { statusCode: 400 });
+  const { width, height } = outputSize('portrait45', 1080);
+  const f = segmentFrame(seg);
+  const adjust = effectiveAdjusts(p.project.clips, p.project.grade)[clip.id];
+  const vf = imageFilters({ ...clip, adjust }, width, height, f.x, f.y).join(',');
+  const png = await grabFrame(join(p.folder, clip.file), loc.clipTime, vf);
+  const canvas = createCanvas(width, height);
+  const ctx = canvas.getContext('2d');
+  ctx.drawImage(await loadImage(png), 0, 0, width, height);
+  const text = p.project.title?.text.trim() || p.project.name;
+  const sub = p.project.title?.sub?.trim() || raceDate(p);
+  drawRecap(ctx as unknown as Ctx2D, width, height, p.track, raceSummary(p.track), { text, sub });
+  await mkdir(join(p.folder, EXPORT_DIR), { recursive: true });
+  const name = `${slug(p.project.name) || 'montage'}_strava.jpg`;
+  await writeFile(join(p.folder, EXPORT_DIR, name), await canvas.encode('jpeg', 92));
+  return join(EXPORT_DIR, name);
+}
+
+/** Montage court (30 s au plus) pour Strava : mêmes réglages, sans titre d'ouverture. */
+export function stravaProject(project: Project): Project {
+  const segments = stravaHighlight(project.segments ?? []);
+  if (montageLength(segments) <= 0) throw Object.assign(new Error("Le montage est vide : garde d'abord des morceaux."), { statusCode: 400 });
+  return { ...project, segments, title: undefined };
 }

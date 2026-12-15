@@ -52,6 +52,7 @@ import { VersionsPanel } from './VersionsPanel.tsx';
 import { ProposePanel } from './ProposePanel.tsx';
 import { GradeDefs, GradePanel } from './GradePanel.tsx';
 import { ThemeToggle } from './theme.tsx';
+import { AutoSyncPanel } from './AutoSyncPanel.tsx';
 import { ImagePanel } from './ImagePanel.tsx';
 import type { CSSProperties } from 'react';
 
@@ -1015,6 +1016,16 @@ export function Editor({ view, onClose, onReload, onStale }: Props) {
                 ))}
               </div>
               <p className="muted small">soit {formatOffset(offsetSec)} sur l'heure de la caméra</p>
+              <AutoSyncPanel
+                offsetSec={offsetSec}
+                disabled={!view.activity}
+                clipName={(id) => shortName(clips.find((c) => c.id === id)?.file) || id}
+                onApply={(off, start) => setOffset(off, start ? { clipId: start.clipId, atSec: start.atSec, label: 'Départ (trouvé tout seul)' } : undefined)}
+                onGoTo={(id, at) => {
+                  const i = clips.findIndex((c) => c.id === id);
+                  if (i >= 0) goTo(i, at, false);
+                }}
+              />
               {project.sync.marker && (
                 <p className="small">
                   Repère : {project.sync.marker.label} à {formatDuration(project.sync.marker.atSec)} dans{' '}

@@ -20,7 +20,8 @@ race-studio est un petit logiciel pour monter les vidéos d'une course à pied a
 - **Extraits :** choix et découpe des meilleurs moments sur une frise.
 - **Son :** mélange de la musique et du son original.
 - **Image :** retouches par rush (rotation, horizon, couleurs, stabilisation), étalonnage automatique, ralenti et accéléré.
-- **Export :** partage 1080p, vertical 9:16, carré, portrait 4:5 ou qualité max.
+- **Calage :** caméra et montre calées automatiquement (caméras DJI), ou à la main.
+- **Export :** partage 1080p, vertical 9:16, carré, portrait 4:5 ou qualité max, et fichiers prêts pour Strava (image récap, vidéo de 30 s).
 - **Claude :** propose les extraits en un clic, avec ton abonnement Claude, sans surcoût.
 
 Tout tourne sur ton ordinateur. L'interface s'ouvre dans le navigateur, et un petit serveur lit les fichiers et lance ffmpeg.
@@ -110,7 +111,9 @@ Sur l'écran d'accueil, clique sur **Parcourir…** pour choisir le dossier de l
 
 #### 3. Caler la caméra sur la montre (onglet Calage)
 
-L'horloge de la caméra n'est jamais exactement à l'heure. Pour que les widgets affichent les bonnes valeurs :
+L'horloge de la caméra n'est jamais exactement à l'heure. Avec une caméra DJI (Osmo Nano, Osmo Action…), clique sur **Trouver le décalage tout seul** : le logiciel compare les mouvements enregistrés par la caméra (les foulées, le départ) à la cadence de la montre, puis propose un décalage avec un indice de confiance. Rien ne change avant **Appliquer**, et tu peux toujours affiner à la main.
+
+Sinon, ou pour vérifier :
 1. Va dans le rush qui montre le départ et place la vidéo pile sur le coup de départ.
 2. Clique sur **Le départ est ici**.
 3. Affine si besoin avec les boutons −10 / −1 / −0,1 / +0,1 / +1 / +10 s.
@@ -182,6 +185,7 @@ Choisis le format (paysage, vertical, carré, 4:5). Dans l'aperçu, fais glisser
 - **Recadrage :** pour les formats qui recadrent l'image, un curseur choisit la zone gardée, morceau par morceau.
 - **Exports :** ils passent dans une file. Chaque vidéo arrive dans `exports/`, et un bouton l'affiche dans le Finder ou l'Explorateur.
 - **Image de couverture :** le logiciel peut aussi en fabriquer une à partir de l'instant affiché.
+- **Strava :** deux fichiers à joindre toi-même à ton activité, sans connexion à ton compte : une image récapitulative (l'image affichée en fond, le titre, le parcours, le temps, la distance, l'allure, le D+ et le cardio), et une vidéo de 30 s tirée du montage (le départ, quelques morceaux, l'arrivée), car Strava coupe les vidéos plus longues.
 
 ![Onglet Export](docs/captures/export.jpg)
 
@@ -309,7 +313,9 @@ On first opening, the app builds light 720p preview copies of each clip. Progres
 
 #### 3. Sync camera and watch (Calage tab)
 
-The camera clock is never exactly right. For the widgets to show the right values:
+The camera clock is never exactly right. With a DJI camera (Osmo Nano, Osmo Action…), click **Trouver le décalage tout seul** (find the offset automatically): the app compares the motion recorded by the camera (strides, the start) with the watch cadence, then suggests an offset with a confidence level. Nothing changes until you click **Appliquer** (apply), and you can still fine-tune by hand.
+
+Otherwise, or to double-check:
 1. Go to the clip showing the start and put the video exactly on the starting signal.
 2. Click **Le départ est ici** (The start is here).
 3. Fine-tune if needed with the −10 / −1 / −0.1 / +0.1 / +1 / +10 s buttons.
@@ -381,6 +387,7 @@ Pick the format (landscape, vertical, square, 4:5). In the preview, drag the wid
 - **Framing:** for formats that crop the picture, a slider chooses the area kept, part by part.
 - **Exports:** they go through a queue. Each video lands in `exports/`, and a button reveals it in Finder or Explorer.
 - **Cover image:** the app can also make one from the current frame.
+- **Strava:** two files to attach to your activity yourself, with no connection to your account: a summary image (the current frame as background, the title, the route, time, distance, pace, elevation gain and heart rate), and a 30 s video taken from the montage (the start, a few parts, the finish), since Strava cuts longer videos.
 
 ![Export tab](docs/captures/export.jpg)
 

@@ -121,6 +121,13 @@ interface ProbeStream {
   side_data_list?: { rotation?: number }[];
 }
 
+/** Numéro de la piste d'orientation DJI (« djmd ») d'un rush, s'il y en a une. */
+export async function findDjiMetaStream(path: string): Promise<number | undefined> {
+  const { stdout } = await run('ffprobe', ['-v', 'error', '-print_format', 'json', '-show_streams', path], { maxBuffer: 10 * 1024 * 1024 });
+  const j = JSON.parse(stdout) as { streams: { index: number; codec_type?: string; codec_tag_string?: string }[] };
+  return j.streams.find((s) => s.codec_type === 'data' && s.codec_tag_string === 'djmd')?.index;
+}
+
 /** Lit les infos d'un rush avec ffprobe. */
 export async function probeClip(path: string, id: string, file: string): Promise<ClipInfo> {
   const { stdout } = await run('ffprobe', ['-v', 'error', '-print_format', 'json', '-show_format', '-show_streams', path], {

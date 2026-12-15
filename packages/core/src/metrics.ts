@@ -22,6 +22,8 @@ export interface Track {
   speed: Float64Array;
   /** Fréquence cardiaque (NaN si absente). */
   hr: Float64Array;
+  /** Cadence en pas/min (NaN si absente ou à l'arrêt). */
+  cadence: Float64Array;
   /** Altitude lissée (NaN si absente). */
   alt: Float64Array;
   dPlus: Float64Array;
@@ -55,7 +57,7 @@ export interface Metrics {
   index: number;
 }
 
-type Field = 'dist' | 'hr' | 'alt' | 'lat' | 'lon';
+type Field = 'dist' | 'hr' | 'alt' | 'lat' | 'lon' | 'cad';
 
 /** Rééchantillonne un champ des points .fit à 1 Hz, par interpolation linéaire. */
 function resample(activity: Activity, field: Field, length: number): Float64Array {
@@ -145,6 +147,7 @@ export function buildTrack(activity: Activity): Track {
     dist,
     speed,
     hr: resample(activity, 'hr', length),
+    cadence: resample(activity, 'cad', length),
     alt,
     dPlus,
     lat,

@@ -14,6 +14,7 @@ function fakeTrack(alt: number[]): Track {
     dist: arr((i) => i * 4),
     speed: arr(() => 4),
     hr: arr(() => 160),
+    cadence: arr(() => 175),
     alt: Float64Array.from(alt),
     dPlus: arr(() => 0),
     lat: arr(() => NaN),

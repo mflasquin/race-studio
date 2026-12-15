@@ -7,11 +7,12 @@ import { listRecent, openProject, saveProject, type OpenProject } from './projec
 import { ProxyQueue } from './proxies.ts';
 import { registerOverlayFonts, renderCheckFrame } from './render.ts';
 import { SoundStore } from './sound.ts';
-import { ExportQueue, renderCover } from './export.ts';
+import { ExportQueue, renderCover, renderStravaCard, stravaProject } from './export.ts';
 import { execFile } from 'node:child_process';
 import { browse } from './browse.ts';
 import { Proposer } from './propose.ts';
 import { gradeStats } from './grade.ts';
+import { autoSync } from './autosync.ts';
 import { createVersion, deleteVersion, listVersions, renameVersion, restoreVersion } from './versions.ts';
 import { rejectReason } from './guard.ts';
 
@@ -99,6 +100,9 @@ app.put<{ Body: unknown }>('/api/project', async (req) => {
 
 /** Mesures des rushs pour l'étalonnage automatique. */
 app.post('/api/grade/analyze', async () => gradeStats(requireProject()));
+
+// --- Calage automatique caméra / montre (orientation enregistrée par la caméra + cadence de la montre) ---
+app.post('/api/sync/auto', async () => autoSync(requireProject()));
 
 // --- Proposition d'extraits par Claude (Claude Code lancé sans fenêtre, avec l'abonnement) ---
 
@@ -238,6 +242,19 @@ app.post<{ Body: { t?: number; format?: string } }>('/api/cover', async (req) =>
   const format = req.body?.format;
   if (!isFormatId(format)) throw Object.assign(new Error('Format inconnu.'), { statusCode: 400 });
   return { file: await renderCover(p, Number(req.body?.t) || 0, format) };
+});
+
+// --- Strava : fichiers à joindre soi-même à l'activité (aucune connexion au compte Strava) ---
+
+app.post<{ Body: { t?: number } }>('/api/strava/image', async (req) => {
+  const p = requireProject();
+  return { file: await renderStravaCard(p, Number(req.body?.t) || 0) };
+});
+
+app.post<{ Body: { settings?: unknown } }>('/api/strava/video', async (req) => {
+  const p = requireProject();
+  const settings = resolveExportSettings(req.body?.settings);
+  return { jobs: exportsQueue.add(p, [{ label: `Strava ${settings.format}`, settings, project: stravaProject(p.project) }]) };
 });
 
 /** Logo du projet (pour le titre d'ouverture dans l'aperçu). */
