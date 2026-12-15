@@ -1,8 +1,12 @@
-# race-studio
+# Race Studio
+
+Montage vidéo de course à pied avec les données de ta montre Garmin (.fit) : widgets d'allure, de cardio et de carte en surimpression, choix des extraits aidé par Claude, export multi-formats.
+
+*Running race video editor with Garmin watch data overlays (pace, heart rate, map), AI-assisted clip selection and multi-format export.*
 
 **[Français](#français) · [English](#english)**
 
-![race-studio](docs/captures/editeur.jpg)
+![Race Studio : montage vidéo de course avec les données de la montre](docs/captures/editeur.jpg)
 
 <sub>Les images de la course sont floutées dans les captures. · Race footage is blurred in the screenshots.</sub>
 
