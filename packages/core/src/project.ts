@@ -4,6 +4,7 @@
 import { normalizeSegments, type Segment } from './segments.ts';
 import { resolveMix, type MixSettings } from './audio.ts';
 import { normalizeAdjust, type ClipAdjust } from './adjust.ts';
+import { normalizeGrade, type GradeSettings } from './grade.ts';
 import type { TitleCard } from './draw.ts';
 import { PRESET_IDS, resolveExportSettings, type ExportSettings, type PresetId } from './export.ts';
 import { FORMAT_IDS, isFormatId, resolveLayout, type FormatId, type Layouts } from './layout.ts';
@@ -71,6 +72,8 @@ export interface Project {
   segments?: Segment[];
   /** Garder les extraits dans l'ordre chronologique (vrai par défaut). */
   chronoLock?: boolean;
+  /** Étalonnage du montage (correction automatique par rush et style). */
+  grade?: GradeSettings;
 }
 
 /** Infos lues par ffprobe sur un rush (non enregistrées dans le projet). */
@@ -139,6 +142,8 @@ export function normalizeProject(raw: unknown, fallbackName: string): Project {
   if (isFormatId(r.previewFormat)) project.previewFormat = r.previewFormat;
   if (Array.isArray(r.segments)) project.segments = normalizeSegments(r.segments, undefined);
   if (r.chronoLock === false) project.chronoLock = false;
+  const grade = normalizeGrade(r.grade);
+  if (grade) project.grade = grade;
   // Ancien format : une seule musique dans "music".
   const musics = Array.isArray(r.musics) ? r.musics : typeof r.music === 'string' && r.music ? [r.music] : [];
   project.musics = musics.flatMap((m): ProjectMusic[] => {

@@ -151,6 +151,7 @@ export async function saveProject(open: OpenProject, raw: unknown): Promise<Proj
     musics: keepKnownMusics(next.musics, open.audio),
     mix: next.mix,
     title: next.title,
+    grade: next.grade,
     exportPrefs: next.exportPrefs,
     // Les rushs restent ceux du dossier ; seules leurs retouches changent.
     clips: open.project.clips.map((c) => {

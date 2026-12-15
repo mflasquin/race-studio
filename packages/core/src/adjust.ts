@@ -1,6 +1,8 @@
 // Retouches d'image d'un rush (rotation, miroir, horizon, couleurs, stabilisation)
 // et vitesse d'un morceau. Mêmes valeurs pour l'aperçu (CSS) et l'export (filtres ffmpeg).
 
+import { gradeFilterId, gradeFilters, gradeRecipes, type GradeRecipe, type GradeSettings } from './grade.ts';
+
 export type Rotation = 0 | 90 | 180 | 270;
 
 export interface ClipAdjust {
@@ -18,6 +20,23 @@ export interface ClipAdjust {
   saturation?: number;
   /** Stabilisation (calculée à l'export, deux passes vidstab). */
   stabilize?: boolean;
+  /** Étalonnage calculé pour ce rush (jamais enregistré : recalculé depuis `Project.grade`). */
+  grade?: GradeRecipe;
+}
+
+/** Retouches de chaque rush, étalonnage du montage compris (pour l'aperçu et l'export). */
+export function effectiveAdjusts(
+  clips: { id: string; adjust?: unknown }[],
+  grade: GradeSettings | undefined,
+): Record<string, ClipAdjust | undefined> {
+  const recipes = gradeRecipes(grade, clips.map((c) => c.id));
+  return Object.fromEntries(
+    clips.map((c) => {
+      const a = normalizeAdjust(c.adjust);
+      const g = recipes[c.id];
+      return [c.id, g ? { ...a, grade: g } : a];
+    }),
+  );
 }
 
 export const TILT_MAX = 15;
@@ -72,7 +91,7 @@ export function orientFilters(adj: ClipAdjust | undefined): string[] {
 
 /** Filtres ffmpeg d'horizon et de couleurs, sur l'image déjà recadrée (largeur × hauteur de sortie). */
 export function finishFilters(adj: ClipAdjust | undefined, width: number, height: number): string[] {
-  const f: string[] = [];
+  const f: string[] = [...gradeFilters(adj?.grade)];
   if (adj?.tilt) {
     const k = tiltZoom(adj.tilt, width, height);
     const even = (v: number) => Math.ceil(v / 2) * 2;
@@ -97,7 +116,7 @@ export function previewStyle(adj: ClipAdjust | undefined, frameW: number, frameH
   if (adj?.tilt) t.push(`rotate(${adj.tilt}deg)`, `scale(${tiltZoom(adj.tilt, frameW, frameH).toFixed(4)})`);
   if (adj?.flip) t.push('scaleX(-1)');
   if (adj?.rotate) t.push(`rotate(${adj.rotate}deg)`);
-  const f: string[] = [];
+  const f: string[] = adj?.grade ? [`url(#${gradeFilterId(adj.grade)})`] : [];
   if (adj?.brightness) f.push(`brightness(${(1 + adj.brightness * 1.6).toFixed(3)})`);
   if ((adj?.contrast ?? 1) !== 1) f.push(`contrast(${adj!.contrast})`);
   if ((adj?.saturation ?? 1) !== 1) f.push(`saturate(${adj!.saturation})`);

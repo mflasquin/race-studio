@@ -1,4 +1,4 @@
-import type { Activity, ClipInfo, ExportSettings, FormatId, Project, ProxyState } from '@race-studio/core';
+import type { Activity, ClipInfo, ExportSettings, FormatId, GradeStats, Project, ProxyState } from '@race-studio/core';
 
 export interface ActivitySummary {
   sport: string;
@@ -106,6 +106,7 @@ export const api = {
   propose: () => call<{ job: ProposeJob | null }>('GET', '/api/propose'),
   startPropose: (instruction: string, model: string) => call<{ job: ProposeJob }>('POST', '/api/propose', { instruction, model }),
   cancelPropose: () => call<{ ok: boolean }>('POST', '/api/propose/cancel'),
+  gradeAnalyze: () => call<{ stats: Record<string, GradeStats>; missing: string[] }>('POST', '/api/grade/analyze'),
   activity: () => call<Activity>('GET', '/api/activity'),
   proxies: () =>
     call<{ states: Record<string, ProxyState>; thumbs: Record<string, { interval: number; count: number }> }>('GET', '/api/proxies'),

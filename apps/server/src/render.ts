@@ -13,6 +13,7 @@ import {
   type Ctx2D,
   type FormatId,
   imageFilters,
+  effectiveAdjusts,
 } from '@race-studio/core';
 import type { OpenProject } from './project-store.ts';
 
@@ -62,7 +63,7 @@ export async function renderCheckFrame(p: OpenProject, clipId: string, atSec: nu
   if (!clip) throw Object.assign(new Error('Rush inconnu.'), { statusCode: 404 });
   const { width, height } = outputSize(format, shortSide);
 
-  const adjust = p.project.clips.find((c) => c.id === clipId)?.adjust;
+  const adjust = effectiveAdjusts(p.project.clips, p.project.grade)[clipId];
   const frame = await loadImage(await grabFrame(join(p.folder, clip.file), atSec, imageFilters({ ...clip, adjust }, width, height).join(',')));
   const canvas = createCanvas(width, height);
   const ctx = canvas.getContext('2d');

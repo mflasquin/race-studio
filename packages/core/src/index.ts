@@ -13,5 +13,6 @@ export * from './audio.ts';
 export * from './export.ts';
 export * from './adjust.ts';
 export * from './propose.ts';
+export * from './grade.ts';
 
-export const CORE_VERSION = '0.8.0';
+export const CORE_VERSION = '0.9.0';

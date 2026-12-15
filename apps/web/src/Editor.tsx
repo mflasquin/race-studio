@@ -6,6 +6,7 @@ import {
   cropAxis,
   displaySize,
   normalizeAdjust,
+  effectiveAdjusts,
   previewObjectPosition,
   previewStyle,
   type ClipAdjust,
@@ -49,6 +50,7 @@ import { MontageTimeline } from './MontageTimeline.tsx';
 import { ExportPanel } from './ExportPanel.tsx';
 import { VersionsPanel } from './VersionsPanel.tsx';
 import { ProposePanel } from './ProposePanel.tsx';
+import { GradeDefs, GradePanel } from './GradePanel.tsx';
 import { ImagePanel } from './ImagePanel.tsx';
 import type { CSSProperties } from 'react';
 
@@ -628,8 +630,11 @@ export function Editor({ view, onClose, onReload, onStale }: Props) {
 
   // Cadrage du morceau affiché quand le format rogne le rush (ex. rush paysage en vertical).
   const fmt = FORMATS[format];
-  const adjusts = useMemo(() => Object.fromEntries(project.clips.map((c) => [c.id, c.adjust])), [project.clips]);
+  // Retouches de chaque rush, étalonnage du montage compris (sauf pendant la comparaison « voir sans »).
+  const [gradeOff, setGradeOff] = useState(false);
+  const adjusts = useMemo(() => effectiveAdjusts(project.clips, gradeOff ? undefined : project.grade), [project.clips, project.grade, gradeOff]);
   const clipAdjust = clip ? adjusts[clip.id] : undefined;
+  const clipRawAdjust = clip ? normalizeAdjust(project.clips.find((c) => c.id === clip.id)?.adjust) : undefined;
   const shown = clip ? displaySize(clip.width, clip.height, clipAdjust) : undefined;
   const axis = curSeg && shown ? cropAxis(shown.width, shown.height, fmt.width, fmt.height) : undefined;
   const frame = curSeg ? segmentFrame(curSeg) : { x: 0.5, y: 0.5 };
@@ -677,6 +682,7 @@ export function Editor({ view, onClose, onReload, onStale }: Props) {
 
   return (
     <div className="editor">
+      <GradeDefs adjusts={adjusts} />
       {versionsOpen && (
         <VersionsPanel flush={flushSave} onRestored={onStale} onClose={() => setVersionsOpen(false)} />
       )}
@@ -901,14 +907,24 @@ export function Editor({ view, onClose, onReload, onStale }: Props) {
         {tab === 'image' && (
           <section className="panel">
             {clip ? (
-              <ImagePanel
-                clip={clip}
-                adjust={clipAdjust}
-                onAdjust={(change) => setAdjust(clip.id, change)}
-                onReset={() => setAdjust(clip.id, null)}
-                seg={curSeg}
-                onSpeed={(s) => curSeg && setSpeed(curSeg.id, s)}
-              />
+              <>
+                <GradePanel
+                  grade={project.grade}
+                  clipIds={clipIds}
+                  clipId={clip.id}
+                  recipe={effectiveAdjusts(project.clips, project.grade)[clip.id]?.grade}
+                  onChange={(grade) => setProject((p) => ({ ...p, grade }))}
+                  onCompare={setGradeOff}
+                />
+                <ImagePanel
+                  clip={clip}
+                  adjust={clipRawAdjust}
+                  onAdjust={(change) => setAdjust(clip.id, change)}
+                  onReset={() => setAdjust(clip.id, null)}
+                  seg={curSeg}
+                  onSpeed={(s) => curSeg && setSpeed(curSeg.id, s)}
+                />
+              </>
             ) : (
               <p className="muted">Aucun rush.</p>
             )}

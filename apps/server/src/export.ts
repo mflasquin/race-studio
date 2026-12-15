@@ -6,6 +6,7 @@ import type { ChildProcess } from 'node:child_process';
 import { createCanvas, loadImage, type Image } from '@napi-rs/canvas';
 import {
   buildMixGraph,
+  effectiveAdjusts,
   buildVideoGraph,
   drawOverlay,
   drawTitle,
@@ -230,7 +231,8 @@ export class ExportQueue {
     const fps = outputFps(s.fps, current.clips[0]?.fps ?? '30/1');
     const duration = totalDuration(segments);
 
-    const adjustOf = (id: string) => pr.clips.find((c) => c.id === id)?.adjust;
+    const adjusts = effectiveAdjusts(pr.clips, pr.grade);
+    const adjustOf = (id: string) => adjusts[id];
     const stabFiles = await this.stabilize(current, p, job, width, height);
     if (job.status !== 'running') return;
     job.phase = undefined;
@@ -364,7 +366,7 @@ export async function renderCover(p: OpenProject, t: number, format: FormatId, s
   if (!loc || !seg || !clip) throw Object.assign(new Error('Place la tête de lecture dans le montage.'), { statusCode: 400 });
   const { width, height } = outputSize(format, shortSide);
   const f = segmentFrame(seg);
-  const adjust = p.project.clips.find((c) => c.id === clip.id)?.adjust;
+  const adjust = effectiveAdjusts(p.project.clips, p.project.grade)[clip.id];
   const vf = imageFilters({ ...clip, adjust }, width, height, f.x, f.y).join(',');
   const png = await runFfmpeg(
     ['-ss', loc.clipTime.toFixed(3), '-i', join(p.folder, clip.file), '-frames:v', '1', '-vf', vf, '-f', 'image2pipe', '-c:v', 'png', '-'],

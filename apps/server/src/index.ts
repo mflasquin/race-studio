@@ -11,6 +11,7 @@ import { ExportQueue, renderCover } from './export.ts';
 import { execFile } from 'node:child_process';
 import { browse } from './browse.ts';
 import { Proposer } from './propose.ts';
+import { gradeStats } from './grade.ts';
 import { createVersion, deleteVersion, listVersions, renameVersion, restoreVersion } from './versions.ts';
 
 // Petit serveur local : lit les fichiers du projet et lance ffmpeg.
@@ -87,6 +88,9 @@ app.put<{ Body: unknown }>('/api/project', async (req) => {
   }
   return { project: await saveProject(p, req.body), rev: p.rev };
 });
+
+/** Mesures des rushs pour l'étalonnage automatique. */
+app.post('/api/grade/analyze', async () => gradeStats(requireProject()));
 
 // --- Proposition d'extraits par Claude (Claude Code lancé sans fenêtre, avec l'abonnement) ---
 
