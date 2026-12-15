@@ -5,6 +5,10 @@ import '@fontsource/barlow-condensed/500.css';
 import '@fontsource/barlow-condensed/600.css';
 import '@fontsource/barlow-condensed/700.css';
 import './styles.css';
+import { applyTheme, savedTheme } from './theme.tsx';
+
+// Thème posé avant le premier affichage (pas de flash sombre).
+applyTheme(savedTheme());
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

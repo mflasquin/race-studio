@@ -51,6 +51,7 @@ import { ExportPanel } from './ExportPanel.tsx';
 import { VersionsPanel } from './VersionsPanel.tsx';
 import { ProposePanel } from './ProposePanel.tsx';
 import { GradeDefs, GradePanel } from './GradePanel.tsx';
+import { ThemeToggle } from './theme.tsx';
 import { ImagePanel } from './ImagePanel.tsx';
 import type { CSSProperties } from 'react';
 
@@ -721,6 +722,7 @@ export function Editor({ view, onClose, onReload, onStale }: Props) {
         </button>
         <button onClick={() => void onReload()}>Recharger</button>
         <button onClick={onClose}>Changer de projet</button>
+        <ThemeToggle />
       </header>
 
       <section className="stage">

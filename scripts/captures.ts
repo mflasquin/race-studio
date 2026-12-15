@@ -1,5 +1,5 @@
 // Captures d'écran de l'interface pour le README : Chrome sans fenêtre, piloté par le protocole DevTools.
-// Les rushs (vidéo et vignettes) sont floutés et la mini-carte masquée (aucune image de course lisible dans le dépôt).
+// Les rushs (vidéo et vignettes) sont floutés (aucune image de course lisible dans le dépôt). Thème clair (celui par défaut).
 // Usage : `npm run dev` avec un projet ouvert, puis `node scripts/captures.ts` (Mac, Google Chrome installé).
 // Le script ne fait que regarder : il ne modifie pas le projet (déplacements au clavier, pas de clic sur les frises).
 import { spawn } from 'node:child_process';
@@ -7,7 +7,6 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
-import { resolveLayout, type Layouts } from '../packages/core/src/index.ts';
 
 const OUT = join(dirname(fileURLToPath(import.meta.url)), '..', 'docs', 'captures');
 const SCRATCH = tmpdir();
@@ -70,24 +69,12 @@ async function click(text: string, selector = 'button') {
   await sleep(600);
 }
 
-// Mini-carte : position dans l'image (format paysage).
-const project = (await (await fetch('http://127.0.0.1:4300/api/project')).json()).project as { layouts?: Layouts };
-const map = resolveLayout(project.layouts, 'landscape').find((b) => b.kind === 'map')!;
-
 const PRIVACY = `(() => {
   if (!document.getElementById('cap-style')) {
     const s = document.createElement('style');
     s.id = 'cap-style';
     s.textContent = 'video { filter: blur(22px) !important; } .thumb img { filter: blur(3px) saturate(0.9) !important; }';
     document.head.append(s);
-  }
-  document.querySelectorAll('.cap-mask').forEach((e) => e.remove());
-  const frame = document.querySelector('.frame');
-  if (frame) {
-    const m = document.createElement('div');
-    m.className = 'cap-mask';
-    Object.assign(m.style, { position: 'absolute', left: '${map.x * 100}%', top: '${map.y * 100}%', width: '${map.w * 100}%', height: '${map.h * 100}%', backdropFilter: 'blur(14px)', borderRadius: '8px', zIndex: 5, pointerEvents: 'none' });
-    frame.append(m);
   }
 })()`;
 

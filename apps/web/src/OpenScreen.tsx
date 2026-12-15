@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { api, type ProjectView } from './api.ts';
 import { FolderBrowser } from './FolderBrowser.tsx';
+import { ThemeToggle } from './theme.tsx';
 
 export function OpenScreen({ onOpened }: { onOpened: (v: ProjectView) => void }) {
   const [folder, setFolder] = useState('');
@@ -38,7 +39,10 @@ export function OpenScreen({ onOpened }: { onOpened: (v: ProjectView) => void })
 
   return (
     <main className="open-screen">
-      <h1>race-studio</h1>
+      <div className="open-head">
+        <h1>race-studio</h1>
+        <ThemeToggle />
+      </div>
       <p className="muted">
         Ouvre le dossier d'une course : il doit contenir les rushs, le fichier .fit de la montre et, si tu veux, la musique et le logo.
       </p>
