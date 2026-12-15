@@ -2,6 +2,10 @@
 
 **[Français](#français) · [English](#english)**
 
+![race-studio](docs/captures/editeur.jpg)
+
+<sub>Les images de la course sont floutées dans les captures. · Race footage is blurred in the screenshots.</sub>
+
 ---
 
 ## Français
@@ -94,6 +98,10 @@ Tes fichiers d'origine ne sont jamais modifiés.
 
 Sur l'écran d'accueil, clique sur **Parcourir…** pour choisir le dossier de la course (ou colle son chemin), puis sur **Ouvrir**. Les projets récents sont listés en dessous.
 
+<img src="docs/captures/accueil.jpg" alt="Écran d'accueil" width="560">
+
+<img src="docs/captures/explorateur.jpg" alt="Explorateur de dossiers" width="560">
+
 À la première ouverture, le logiciel prépare des copies d'aperçu légères (720p) de chaque rush. La barre du haut affiche l'avancement, et le logiciel reste utilisable pendant ce temps. L'export, lui, repart toujours des fichiers d'origine.
 
 #### 3. Caler la caméra sur la montre (onglet Calage)
@@ -105,9 +113,11 @@ L'horloge de la caméra n'est jamais exactement à l'heure. Pour que les widgets
 
 Le panneau affiche l'heure réelle, le temps de course, la distance et le cardio à l'instant affiché : c'est pratique pour vérifier le calage à un autre moment de la course.
 
+![Onglet Calage](docs/captures/calage.jpg)
+
 #### 4. Choisir les extraits
 
-La frise du haut (**Rushs**) montre tous tes rushs, celle du bas (**Montage**) le film final.
+La frise du haut (**Rushs**) montre tous tes rushs, celle du bas (**Montage**) le film final (voir la capture en haut de la page).
 
 | Touche | Action |
 |---|---|
@@ -153,9 +163,13 @@ Claude regarde une image toutes les 5 s de chaque rush, avec les données de la 
 - **Retouches du rush affiché**, valables pour tous ses morceaux : rotation par quart de tour, miroir, horizon (±15°), luminosité, contraste, couleurs, stabilisation. La stabilisation est calculée à l'export seulement.
 - **Vitesse du morceau :** de ×0,25 à ×4. Le son original suit sans déformer les voix, la musique ne change pas.
 
+![Onglet Image](docs/captures/image.jpg)
+
 #### 8. Widgets (onglet Widgets)
 
 Choisis le format (paysage, vertical, carré, 4:5). Dans l'aperçu, fais glisser les widgets pour les placer, et tire le coin en bas à droite pour changer leur taille (`Maj` garde les proportions). Chaque format garde sa propre mise en page. Le titre d'ouverture se règle dans l'onglet Export ; le logo est pris tout seul dans le dossier de la course.
+
+![Onglet Widgets, placement des widgets](docs/captures/widgets.jpg)
 
 #### 9. Exporter (onglet Export)
 
@@ -165,9 +179,13 @@ Choisis le format (paysage, vertical, carré, 4:5). Dans l'aperçu, fais glisser
 - **Exports :** ils passent dans une file. Chaque vidéo arrive dans `exports/`, et un bouton l'affiche dans le Finder ou l'Explorateur.
 - **Image de couverture :** le logiciel peut aussi en fabriquer une à partir de l'instant affiché.
 
+![Onglet Export](docs/captures/export.jpg)
+
 #### 10. Versions
 
 Le montage s'enregistre automatiquement à chaque changement. Le bouton **Versions** (ou `⌘S`) permet en plus de faire une photo nommée du montage, de la remettre plus tard, de la renommer ou de la supprimer. Avant de remettre une version, le montage actuel est gardé : rien n'est perdu.
+
+<img src="docs/captures/versions.jpg" alt="Versions du montage" width="560">
 
 ### Pour les développeurs
 
@@ -279,6 +297,10 @@ Your original files are never modified.
 
 On the start screen, click **Parcourir…** (Browse) to pick the race folder (or paste its path), then **Ouvrir** (Open). Recent projects are listed below.
 
+<img src="docs/captures/accueil.jpg" alt="Start screen" width="560">
+
+<img src="docs/captures/explorateur.jpg" alt="Folder browser" width="560">
+
 On first opening, the app builds light 720p preview copies of each clip. Progress is shown in the top bar, and the app stays usable meanwhile. Exports always use the original files.
 
 #### 3. Sync camera and watch (Calage tab)
@@ -290,9 +312,11 @@ The camera clock is never exactly right. For the widgets to show the right value
 
 The panel shows the real time, race time, distance and heart rate at the current frame: handy to check the sync at another point of the race.
 
+![Calage (sync) tab](docs/captures/calage.jpg)
+
 #### 4. Pick the clips
 
-The top timeline (**Rushs**) shows all your clips, the bottom one (**Montage**) the final film.
+The top timeline (**Rushs**) shows all your clips, the bottom one (**Montage**) the final film (see the screenshot at the top of the page).
 
 | Key | Action |
 |---|---|
@@ -338,9 +362,13 @@ Claude looks at one frame every 5 s of each clip, together with the watch data (
 - **Fixes for the clip shown**, applied to all its parts: quarter-turn rotation, mirror, horizon (±15°), brightness, contrast, colours, stabilisation. Stabilisation is computed at export only.
 - **Part speed:** from ×0.25 to ×4. The original sound follows without changing the pitch of voices, the music does not change.
 
+![Image tab](docs/captures/image.jpg)
+
 #### 8. Widgets (Widgets tab)
 
 Pick the format (landscape, vertical, square, 4:5). In the preview, drag the widgets to place them, and drag the bottom-right corner to resize them (`Shift` keeps the proportions). Each format keeps its own layout. The opening title is set in the Export tab; the logo is picked up automatically from the race folder.
+
+![Widgets tab, placing the widgets](docs/captures/widgets.jpg)
 
 #### 9. Export (Export tab)
 
@@ -350,9 +378,13 @@ Pick the format (landscape, vertical, square, 4:5). In the preview, drag the wid
 - **Exports:** they go through a queue. Each video lands in `exports/`, and a button reveals it in Finder or Explorer.
 - **Cover image:** the app can also make one from the current frame.
 
+![Export tab](docs/captures/export.jpg)
+
 #### 10. Versions
 
 The montage is saved automatically on every change. The **Versions** button (or `⌘S`) also lets you take a named snapshot of the montage, restore it later, rename it or delete it. Before a version is restored, the current montage is kept: nothing is lost.
+
+<img src="docs/captures/versions.jpg" alt="Montage versions" width="560">
 
 ### For developers
 
