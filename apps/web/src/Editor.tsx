@@ -205,9 +205,29 @@ export function Editor({ view, onClose, onReload, onStale }: Props) {
 
   // Versions du montage (photos du projet), en plus de la sauvegarde automatique.
   const [versionsOpen, setVersionsOpen] = useState(false);
-  async function flushSave() {
-    const r = await api.save(project, rev.current);
-    rev.current = r.rev;
+  // Enregistrements du projet, un à la fois : chacun part avec la version rendue par le précédent
+  // (deux envois en parallèle partiraient avec la même version, et le second serait refusé).
+  const rev = useRef(view.rev);
+  const saveQueue = useRef<Promise<unknown>>(Promise.resolve());
+  const stale = useRef(false);
+  const queueSave = useCallback((p: Project): Promise<void> => {
+    const job = saveQueue.current
+      .catch(() => undefined)
+      .then(async () => {
+        // Projet modifié ailleurs : l'éditeur va être rechargé, inutile d'insister.
+        if (stale.current) throw new HttpError('Le projet a été modifié ailleurs : rechargement.', 409);
+        try {
+          rev.current = (await api.save(p, rev.current)).rev;
+        } catch (e) {
+          if (e instanceof HttpError && e.status === 409) stale.current = true;
+          throw e;
+        }
+      });
+    saveQueue.current = job;
+    return job;
+  }, []);
+  function flushSave() {
+    return queueSave(project);
   }
 
   function flash(msg: string) {
@@ -244,17 +264,15 @@ export function Editor({ view, onClose, onReload, onStale }: Props) {
 
   // Enregistrement du projet, un peu après la dernière modification.
   const firstSave = useRef(true);
-  const rev = useRef(view.rev);
+  const staleReported = useRef(false);
   useEffect(() => {
     if (firstSave.current) {
       firstSave.current = false;
       return;
     }
     const t = setTimeout(() => {
-      api
-        .save(project, rev.current)
-        .then((r) => {
-          rev.current = r.rev;
+      queueSave(project)
+        .then(() => {
           // Le son n'est refait que si un réglage qui le touche a changé.
           if (lastSoundKey.current !== soundKey) {
             lastSoundKey.current = soundKey;
@@ -262,8 +280,12 @@ export function Editor({ view, onClose, onReload, onStale }: Props) {
           }
         })
         .catch((e: unknown) => {
-          if (e instanceof HttpError && e.status === 409) onStale();
-          else flash("L'enregistrement a échoué.");
+          if (!(e instanceof HttpError && e.status === 409)) flash("L'enregistrement a échoué.");
+          else if (!staleReported.current) {
+            // Un seul rechargement, même si d'autres enregistrements attendaient leur tour.
+            staleReported.current = true;
+            onStale();
+          }
         });
     }, 400);
     return () => clearTimeout(t);

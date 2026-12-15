@@ -5,7 +5,8 @@
   "type": "module",
   "scripts": {
     "dev": "tsx watch src/index.ts",
-    "start": "tsx src/index.ts"
+    "start": "tsx src/index.ts",
+    "test": "node --test \"src/**/*.test.ts\""
   },
   "dependencies": {
     "@fastify/static": "^11.0.0",

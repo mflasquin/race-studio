@@ -34,7 +34,7 @@ import {
   type FormatId,
   type Project,
 } from '@race-studio/core';
-import { decodeArgs, runFfmpeg, spawnFfmpeg, videoEncoderArgs } from './ffmpeg.ts';
+import { decodeArgs, runFfmpeg, spawnFfmpeg, videoEncoderArgs, watchProgress } from './ffmpeg.ts';
 import { registerOverlayFonts } from './render.ts';
 import { workDir, type OpenProject } from './project-store.ts';
 
@@ -188,26 +188,29 @@ export class ExportQueue {
       const file = join(dir, `${s.clip}_${s.start.toFixed(3)}_${span.toFixed(3)}_${orient}.trf`);
       if (!existsSync(file)) {
         const tmp = `${file}.part`;
-        const proc = spawnFfmpeg([
-          '-y', '-nostats', '-progress', 'pipe:1',
-          ...(await decodeArgs()),
-          '-ss', s.start.toFixed(3), '-t', (span + 0.5).toFixed(3), '-i', join(p.folder, clip.file),
-          '-vf', [`trim=duration=${span.toFixed(3)}`, 'setpts=PTS-STARTPTS', ...stabDetectFilters(adjust, tmp)].join(','),
-          '-f', 'null', '-',
-        ]);
-        this.proc = proc;
-        let stderr = '';
-        proc.stderr!.on('data', (d: Buffer) => (stderr = (stderr + d.toString()).slice(-2000)));
-        proc.stdout!.on('data', (d: Buffer) => {
-          const m = /out_time_us=(\d+)/.exec(d.toString());
-          if (m) job.progress = Math.min(0.999, (doneSec + Number(m[1]) / 1e6) / total);
-        });
-        const code = await new Promise<number | null>((resolve) => proc.on('close', resolve));
+        try {
+          await runFfmpeg(
+            [
+              '-y',
+              ...(await decodeArgs()),
+              '-ss', s.start.toFixed(3), '-t', (span + 0.5).toFixed(3), '-i', join(p.folder, clip.file),
+              '-vf', [`trim=duration=${span.toFixed(3)}`, 'setpts=PTS-STARTPTS', ...stabDetectFilters(adjust, tmp)].join(','),
+              '-f', 'null', '-',
+            ],
+            {
+              onStart: (proc) => (this.proc = proc),
+              onProgress: (sec) => (job.progress = Math.min(0.999, (doneSec + sec) / total)),
+            },
+          );
+        } catch (e) {
+          await rm(tmp, { force: true });
+          if (job.status !== 'running') break; // annulé
+          throw new Error(`stabilisation : ${(e as Error).message.replace(/^ffmpeg : /, '')}`);
+        }
         if (job.status !== 'running') {
           await rm(tmp, { force: true });
           break;
         }
-        if (code !== 0) throw new Error(`stabilisation : ${stderr.trim().split('\n').slice(-2).join(' ') || code}`);
         await rename(tmp, file);
       }
       doneSec += span;
@@ -297,10 +300,9 @@ export class ExportQueue {
     this.proc = proc;
     let stderr = '';
     proc.stderr!.on('data', (d: Buffer) => (stderr = (stderr + d.toString()).slice(-3000)));
-    proc.stdout!.on('data', (d: Buffer) => {
-      const m = /out_time_us=(\d+)/.exec(d.toString());
-      if (!m || !job.startedAt) return;
-      job.progress = Math.min(0.999, Number(m[1]) / 1e6 / duration);
+    watchProgress(proc.stdout!, (sec) => {
+      if (!job.startedAt) return;
+      job.progress = Math.min(0.999, sec / duration);
       const elapsed = (Date.now() - job.startedAt) / 1000;
       if (job.progress > 0.02) job.etaSec = Math.round((elapsed / job.progress) * (1 - job.progress));
     });

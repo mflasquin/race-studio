@@ -138,7 +138,29 @@ function cleanSegments(project: Project, clips: ClipInfo[]): Project['segments']
   return project.chronoLock === false ? segs : sortChronological(segs, clips.map((c) => c.id));
 }
 
-export async function saveProject(open: OpenProject, raw: unknown): Promise<Project> {
+/** Enregistrement en cours de chaque projet ouvert : les suivants attendent leur tour. */
+const saving = new WeakMap<OpenProject, Promise<unknown>>();
+
+/**
+ * Enregistre le projet, un enregistrement à la fois (sinon deux requêtes simultanées passeraient
+ * toutes deux la vérification de version, et écriraient le même fichier en même temps).
+ * `expectedRev` : version sur laquelle l'interface a travaillé ; refus (409) si elle est périmée.
+ */
+export function saveProject(open: OpenProject, raw: unknown, expectedRev?: number): Promise<{ project: Project; rev: number }> {
+  const job = (saving.get(open) ?? Promise.resolve())
+    .catch(() => undefined)
+    .then(async () => {
+      if (expectedRev !== undefined && expectedRev !== open.rev) {
+        throw Object.assign(new Error('Le projet a été modifié ailleurs : rechargement.'), { statusCode: 409 });
+      }
+      const project = await writeProject(open, raw);
+      return { project, rev: open.rev };
+    });
+  saving.set(open, job);
+  return job;
+}
+
+async function writeProject(open: OpenProject, raw: unknown): Promise<Project> {
   const next = normalizeProject(raw, open.project.name);
   // Les rushs restent ceux du dossier : on ne garde que les réglages modifiables ici.
   open.project = {

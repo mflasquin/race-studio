@@ -11,7 +11,7 @@
     "dev": "concurrently -n server,web -c blue,green \"npm run dev -w @race-studio/server\" \"npm run dev -w @race-studio/web\"",
     "build": "npm run build -w @race-studio/web",
     "typecheck": "tsc -p packages/core && tsc -p packages/core/tsconfig.test.json && tsc -p apps/server && tsc -p apps/web",
-    "test": "npm test -w @race-studio/core"
+    "test": "npm test --workspaces --if-present"
   },
   "engines": {
     "node": ">=26"

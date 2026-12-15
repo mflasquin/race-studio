@@ -1,20 +1,20 @@
-import { spawn } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import { createCanvas, GlobalFonts, loadImage } from '@napi-rs/canvas';
 import {
   clipTimeToUtc,
   drawOverlay,
-  FORMATS,
   metricsAt,
   OVERLAY_FONT_FAMILY,
   OVERLAY_FONT_WEIGHTS,
+  outputSize,
   resolveLayout,
   type Ctx2D,
   type FormatId,
   imageFilters,
   effectiveAdjusts,
 } from '@race-studio/core';
+import { runFfmpeg } from './ffmpeg.ts';
 import type { OpenProject } from './project-store.ts';
 
 let fontsReady = false;
@@ -30,27 +30,13 @@ export function registerOverlayFonts(): void {
   fontsReady = true;
 }
 
-/** Taille de sortie pour un format, à partir de la hauteur du côté court (ex. 1080). */
-export function outputSize(format: FormatId, shortSide: number): { width: number; height: number } {
-  const f = FORMATS[format];
-  const even = (v: number) => Math.round(v / 2) * 2;
-  return f.width >= f.height
-    ? { width: even((shortSide * f.width) / f.height), height: shortSide }
-    : { width: shortSide, height: even((shortSide * f.height) / f.width) };
-}
-
 /** Extrait une image du rush ORIGINAL, recadrée au centre au format voulu. */
-function grabFrame(path: string, atSec: number, vf: string): Promise<Buffer> {
-  const args = ['-hide_banner', '-v', 'error', '-ss', String(atSec), '-i', path, '-frames:v', '1', '-vf', vf, '-f', 'image2pipe', '-c:v', 'png', '-'];
-  return new Promise((resolve, reject) => {
-    const p = spawn('ffmpeg', args, { stdio: ['ignore', 'pipe', 'pipe'] });
-    const chunks: Buffer[] = [];
-    let err = '';
-    p.stdout.on('data', (d: Buffer) => chunks.push(d));
-    p.stderr.on('data', (d: Buffer) => (err += d.toString()));
-    p.on('error', reject);
-    p.on('close', (code) => (code === 0 && chunks.length ? resolve(Buffer.concat(chunks)) : reject(new Error(`ffmpeg : ${err.trim() || code}`))));
+async function grabFrame(path: string, atSec: number, vf: string): Promise<Buffer> {
+  const png = await runFfmpeg(['-ss', String(atSec), '-i', path, '-frames:v', '1', '-vf', vf, '-f', 'image2pipe', '-c:v', 'png', '-'], {
+    capture: true,
   });
+  if (png.length === 0) throw new Error('ffmpeg : aucune image à cet instant du rush.');
+  return png;
 }
 
 /**

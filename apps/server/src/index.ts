@@ -13,6 +13,7 @@ import { browse } from './browse.ts';
 import { Proposer } from './propose.ts';
 import { gradeStats } from './grade.ts';
 import { createVersion, deleteVersion, listVersions, renameVersion, restoreVersion } from './versions.ts';
+import { rejectReason } from './guard.ts';
 
 // Petit serveur local : lit les fichiers du projet et lance ffmpeg.
 const PORT = Number(process.env.PORT ?? 4300);
@@ -20,6 +21,15 @@ const PORT = Number(process.env.PORT ?? 4300);
 const app = Fastify({ logger: { level: 'info' } });
 // Sert les copies d'aperçu (gère les requêtes partielles du lecteur vidéo).
 await app.register(fastifyStatic, { root: process.cwd(), serve: false });
+
+// Seules l'interface et les scripts locaux peuvent appeler le serveur (voir guard.ts).
+app.addHook('onRequest', async (req, reply) => {
+  const why = rejectReason({ host: req.headers.host, origin: req.headers.origin, secFetchSite: req.headers['sec-fetch-site'] });
+  if (!why) return;
+  app.log.warn(`Requête refusée (${why}) : ${req.method} ${req.url}`);
+  await reply.code(403).send({ error: "Requête refusée : elle ne vient pas de l'interface de race-studio." });
+  return reply;
+});
 
 let current: OpenProject | undefined;
 let proxies: ProxyQueue | undefined;
@@ -82,11 +92,9 @@ app.get('/api/project', async () => (current ? projectView(current) : null));
 app.put<{ Body: unknown }>('/api/project', async (req) => {
   const p = requireProject();
   // Un onglet resté ouvert sur une ancienne version ne doit pas écraser le travail fait ailleurs.
+  // Vérifié par saveProject à son tour, après les enregistrements déjà en cours.
   const rev = req.headers['x-project-rev'];
-  if (rev !== undefined && Number(rev) !== p.rev) {
-    throw Object.assign(new Error('Le projet a été modifié ailleurs : rechargement.'), { statusCode: 409 });
-  }
-  return { project: await saveProject(p, req.body), rev: p.rev };
+  return saveProject(p, req.body, rev === undefined ? undefined : Number(rev));
 });
 
 /** Mesures des rushs pour l'étalonnage automatique. */

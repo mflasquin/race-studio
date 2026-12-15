@@ -1,9 +1,13 @@
 import { execFile, spawn, type ChildProcess } from 'node:child_process';
 import { readdir } from 'node:fs/promises';
+import type { Readable } from 'node:stream';
 import { promisify } from 'node:util';
 import type { ClipInfo } from '@race-studio/core';
 
 const run = promisify(execFile);
+
+// Tout ffmpeg lancé par le serveur passe par ce fichier (runFfmpeg ou spawnFfmpeg) : il est ainsi
+// suivi, et arrêté si le serveur s'éteint.
 
 /** ffmpeg en cours, arrêtés si le serveur s'éteint (sinon ils continuent tout seuls). */
 const running = new Set<ChildProcess>();
@@ -11,20 +15,42 @@ export function killRunningFfmpeg(): void {
   for (const p of running) p.kill('SIGKILL');
 }
 
-/**
- * Lance ffmpeg et attend la fin. `onStart` reçoit le processus (pour pouvoir l'arrêter).
- * Sortie standard renvoyée si `capture` (ex. échantillons audio bruts).
- */
-export function runFfmpeg(args: string[], opts: { capture?: boolean; onStart?: (p: ChildProcess) => void } = {}): Promise<Buffer> {
+/** Lit la sortie `-progress pipe:1` de ffmpeg : `onProgress` reçoit les secondes déjà fabriquées. */
+export function watchProgress(stdout: Readable, onProgress: (sec: number) => void): void {
+  stdout.on('data', (d: Buffer) => {
+    const last = [...d.toString().matchAll(/out_time_us=(\d+)/g)].at(-1);
+    if (last) onProgress(Number(last[1]) / 1e6);
+  });
+}
+
+export interface RunFfmpegOptions {
+  /** Renvoie la sortie standard (ex. échantillons audio bruts, image PNG). */
+  capture?: boolean;
+  /** Reçoit le processus, pour pouvoir l'arrêter. */
+  onStart?: (p: ChildProcess) => void;
+  /** Avancement en secondes de sortie (ajoute `-progress pipe:1` : pas avec `capture`). */
+  onProgress?: (sec: number) => void;
+}
+
+/** Lance ffmpeg et attend la fin ; rejette avec la fin de son message d'erreur, ou « arrêté » s'il a été tué. */
+export function runFfmpeg(args: string[], opts: RunFfmpegOptions = {}): Promise<Buffer> {
   return new Promise((resolve, reject) => {
-    const p = spawn('ffmpeg', ['-hide_banner', '-v', 'error', ...args], { stdio: ['ignore', opts.capture ? 'pipe' : 'ignore', 'pipe'] });
+    if (opts.capture && opts.onProgress) throw new Error('runFfmpeg : capture et onProgress utilisent tous deux la sortie standard.');
+    const progress = opts.onProgress ? ['-nostats', '-progress', 'pipe:1'] : [];
+    const p = spawn('ffmpeg', ['-hide_banner', '-v', 'error', ...progress, ...args], {
+      stdio: ['ignore', opts.capture || opts.onProgress ? 'pipe' : 'ignore', 'pipe'],
+    });
     running.add(p);
     opts.onStart?.(p);
     const chunks: Buffer[] = [];
     let err = '';
-    p.stdout?.on('data', (d: Buffer) => chunks.push(d));
+    if (opts.onProgress) watchProgress(p.stdout!, opts.onProgress);
+    else p.stdout?.on('data', (d: Buffer) => chunks.push(d));
     p.stderr!.on('data', (d: Buffer) => (err = (err + d.toString()).slice(-3000)));
-    p.on('error', reject);
+    p.on('error', (e) => {
+      running.delete(p);
+      reject(e);
+    });
     p.on('close', (code, signal) => {
       running.delete(p);
       if (code === 0) resolve(Buffer.concat(chunks));
@@ -143,7 +169,7 @@ export async function makeProxy(
   const gop = Math.max(1, Math.round((num ?? 30) / (den || 1)));
 
   const args = [
-    '-hide_banner', '-nostats', '-y',
+    '-y',
     ...(enc.h264 === 'h264_videotoolbox' ? ['-hwaccel', 'videotoolbox'] : []),
     '-i', input,
     '-map', '0:v:0', ...(clip.hasAudio ? ['-map', '0:a:0'] : []),
@@ -154,27 +180,12 @@ export async function makeProxy(
     '-r', fps,
     ...(clip.hasAudio ? ['-c:a', 'aac', '-b:a', '160k', '-ar', '48000'] : []),
     '-movflags', '+faststart',
-    '-progress', 'pipe:1',
     output,
   ];
-
-  await new Promise<void>((resolve, reject) => {
-    const p = spawn('ffmpeg', args, { stdio: ['ignore', 'pipe', 'pipe'] });
-    running.add(p);
-    let stderr = '';
-    p.stderr.on('data', (d: Buffer) => {
-      stderr = (stderr + d.toString()).slice(-4000);
-    });
-    p.stdout.on('data', (d: Buffer) => {
-      const m = /out_time_us=(\d+)/.exec(d.toString());
-      if (m && clip.duration > 0) onProgress(Math.min(1, Number(m[1]) / 1e6 / clip.duration));
-    });
-    p.on('error', reject);
-    p.on('close', (code) => {
-      running.delete(p);
-      if (code === 0) resolve();
-      else reject(new Error(`ffmpeg a échoué (code ${code}) : ${stderr.trim().split('\n').slice(-3).join(' ')}`));
-    });
+  await runFfmpeg(args, {
+    onProgress: (sec) => {
+      if (clip.duration > 0) onProgress(Math.min(1, sec / clip.duration));
+    },
   });
 }
 
@@ -192,26 +203,14 @@ export async function probeDuration(path: string): Promise<number> {
  * Fichiers 00001.jpg (t = 0), 00002.jpg (t = interval)…
  */
 export async function makeThumbnails(proxy: string, dir: string, interval: number): Promise<number> {
-  const args = [
-    '-hide_banner', '-v', 'error', '-y',
+  await runFfmpeg([
+    '-y',
     '-skip_frame', 'nokey',
     '-i', proxy,
     '-vf', `fps=1/${interval}:round=near,scale=-2:90`,
     '-fps_mode', 'vfr',
     '-q:v', '5',
     `${dir}/%05d.jpg`,
-  ];
-  await new Promise<void>((resolve, reject) => {
-    const p = spawn('ffmpeg', args, { stdio: ['ignore', 'ignore', 'pipe'] });
-    running.add(p);
-    let err = '';
-    p.stderr.on('data', (d: Buffer) => (err = (err + d.toString()).slice(-2000)));
-    p.on('error', reject);
-    p.on('close', (code) => {
-      running.delete(p);
-      if (code === 0) resolve();
-      else reject(new Error(`ffmpeg (vignettes) : ${err.trim() || code}`));
-    });
-  });
+  ]);
   return (await readdir(dir)).filter((f) => f.endsWith('.jpg')).length;
 }
