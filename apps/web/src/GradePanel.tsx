@@ -13,31 +13,25 @@ import { api } from './api.ts';
 
 /**
  * Étalonnage du montage : correction automatique de chaque rush (même lumière, blancs justes)
- * et style pour tout le montage. Bouton « maintenir pour voir sans » pour comparer.
+ * et style pour tout le montage.
  */
 export function GradePanel({
   grade,
-  clipIds,
   clipId,
   recipe,
   onChange,
-  onCompare,
 }: {
   grade: GradeSettings | undefined;
-  clipIds: string[];
   /** Rush affiché, pour dire ce que la correction lui fait. */
   clipId?: string;
   recipe?: GradeRecipe;
   onChange: (next: GradeSettings | undefined) => void;
-  /** Vrai tant qu'on maintient le bouton de comparaison. */
-  onCompare: (off: boolean) => void;
 }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
   const g = grade ?? {};
   const strength = g.strength ?? GRADE_STRENGTH_DEFAULT;
   const look = g.look ?? 'naturel';
-  const missing = clipIds.filter((id) => !g.stats?.[id]);
 
   const set = (patch: Partial<GradeSettings>) => {
     const next = { ...g, ...patch };
@@ -61,11 +55,10 @@ export function GradePanel({
   }
 
   function toggleAuto(on: boolean) {
-    if (on && missing.length) void analyze(true);
+    // Mesure à chaque activation : le serveur garde les mesures, seuls les rushs nouveaux ou changés sont refaits.
+    if (on) void analyze(true);
     else set({ auto: on || undefined });
   }
-
-  const active = !!g.auto || look !== 'naturel';
 
   return (
     <div className="grade-panel">
@@ -110,22 +103,6 @@ export function GradePanel({
           Ce rush : {g.stats?.[clipId] ? describeGrade(g.stats[clipId], recipe).toLowerCase() : 'pas encore mesuré'}.
         </p>
       )}
-      <div className="adj-buttons">
-        <button
-          disabled={!active}
-          onPointerDown={() => onCompare(true)}
-          onPointerUp={() => onCompare(false)}
-          onPointerLeave={() => onCompare(false)}
-          title="Maintiens le bouton enfoncé pour voir l'image sans étalonnage"
-        >
-          Maintenir pour voir sans
-        </button>
-        {g.auto && (
-          <button disabled={busy} onClick={() => void analyze(false)} title="À refaire si des rushs ont été ajoutés ou remplacés">
-            Mesurer à nouveau
-          </button>
-        )}
-      </div>
       {error && <p className="error small">{error}</p>}
     </div>
   );

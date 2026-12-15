@@ -630,9 +630,8 @@ export function Editor({ view, onClose, onReload, onStale }: Props) {
 
   // Cadrage du morceau affiché quand le format rogne le rush (ex. rush paysage en vertical).
   const fmt = FORMATS[format];
-  // Retouches de chaque rush, étalonnage du montage compris (sauf pendant la comparaison « voir sans »).
-  const [gradeOff, setGradeOff] = useState(false);
-  const adjusts = useMemo(() => effectiveAdjusts(project.clips, gradeOff ? undefined : project.grade), [project.clips, project.grade, gradeOff]);
+  // Retouches de chaque rush, étalonnage du montage compris.
+  const adjusts = useMemo(() => effectiveAdjusts(project.clips, project.grade), [project.clips, project.grade]);
   const clipAdjust = clip ? adjusts[clip.id] : undefined;
   const clipRawAdjust = clip ? normalizeAdjust(project.clips.find((c) => c.id === clip.id)?.adjust) : undefined;
   const shown = clip ? displaySize(clip.width, clip.height, clipAdjust) : undefined;
@@ -910,11 +909,9 @@ export function Editor({ view, onClose, onReload, onStale }: Props) {
               <>
                 <GradePanel
                   grade={project.grade}
-                  clipIds={clipIds}
                   clipId={clip.id}
-                  recipe={effectiveAdjusts(project.clips, project.grade)[clip.id]?.grade}
+                  recipe={clipAdjust?.grade}
                   onChange={(grade) => setProject((p) => ({ ...p, grade }))}
-                  onCompare={setGradeOff}
                 />
                 <ImagePanel
                   clip={clip}
