@@ -30,6 +30,9 @@ interface Props {
   onChange: (segments: Segment[]) => void;
   onChronoLock: (v: boolean) => void;
   onAdjust: () => string | undefined;
+  /** Cale les changements de plan sur le rythme de la musique. */
+  onSnap: (mode: 'beat' | 'bar') => string | undefined;
+  hasBeats: boolean;
   /** Clic droit sur un morceau. */
   onMenu: (id: string, x: number, y: number) => void;
 }
@@ -48,6 +51,7 @@ function clipShort(clips: ClipInfo[], id: string): string {
 
 export function MontagePanel(p: Props) {
   const [message, setMessage] = useState<string>();
+  const [snapMode, setSnapMode] = useState<'beat' | 'bar'>('bar');
   const total = totalDuration(p.segments);
   const target = p.musics.length > 0 ? p.musicTotal : undefined;
   const diff = target !== undefined ? total - target : undefined;
@@ -183,6 +187,19 @@ export function MontagePanel(p: Props) {
           <input type="checkbox" checked={p.chronoLock} onChange={(e) => p.onChronoLock(e.target.checked)} />
           Ordre chronologique
         </label>
+      </div>
+      <div className="row">
+        <button
+          onClick={() => setMessage(p.onSnap(snapMode))}
+          disabled={target === undefined || p.segments.length < 2 || !p.hasBeats}
+          title="Déplace les bords des morceaux (d'un demi-temps au plus) pour que chaque changement de plan tombe sur un temps de la musique"
+        >
+          Caler sur le rythme
+        </button>
+        <select value={snapMode} onChange={(e) => setSnapMode(e.target.value as 'beat' | 'bar')} title="Sur quoi caler les coupes" disabled={target === undefined}>
+          <option value="bar">débuts de mesure</option>
+          <option value="beat">chaque temps</option>
+        </select>
       </div>
       {message && <p className="small warn-text">{message}</p>}
 

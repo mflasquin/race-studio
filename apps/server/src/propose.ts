@@ -8,6 +8,8 @@ import {
   buildProposePrompt,
   buildRaceSummary,
   finalizeProposal,
+  montageBeats,
+  snapCutsToBeats,
   normalizeAdjust,
   displaySize,
   OVERLAY_FONT_FAMILY,
@@ -26,6 +28,7 @@ import { runFfmpeg } from './ffmpeg.ts';
 import { workDir, type OpenProject } from './project-store.ts';
 import { registerOverlayFonts } from './render.ts';
 import { createVersion, restoreVersion } from './versions.ts';
+import { musicBeats } from './beats.ts';
 
 // « Proposer des extraits » : le serveur prépare des planches d'images et un résumé de la course,
 // puis lance Claude Code sans fenêtre (`claude -p`), avec le compte de l'utilisateur (son abonnement).
@@ -151,6 +154,23 @@ export class Proposer {
     job.phase = 'Vérification de la proposition…';
     const proposal = finalizeProposal(raw, p.clips, { target, chronoLock });
     if (proposal.segments.length === 0) throw new Error(`Claude n'a proposé aucun morceau utilisable. ${proposal.warnings.join(' ')}`);
+    // Changements de plan calés sur les débuts de mesure de la musique (ou le temps le plus proche).
+    if (target > 0) {
+      try {
+        job.phase = 'Calage des coupes sur le rythme de la musique…';
+        const beats = await musicBeats(p);
+        const list = (p.project.musics ?? []).flatMap((m) => p.audio.filter((a) => a.file === m.file).slice(0, 1).map((a) => ({ file: m.file, duration: a.duration })));
+        const plan = musicPlan(list.map((m) => m.duration));
+        const grid = montageBeats(list.map((m, i) => ({ start: plan.starts[i]!, duration: m.duration, beats: beats[m.file] })));
+        const snap = snapCutsToBeats(proposal.segments, grid, Object.fromEntries(p.clips.map((c) => [c.id, c.duration])), { mode: 'bar', target });
+        if (snap.snapped > 0) {
+          proposal.segments = snap.segments;
+          proposal.comment = `${proposal.comment ?? ''}${proposal.comment ? ' ' : ''}(Coupes calées sur le rythme de la musique : ${snap.snapped}.)`;
+        }
+      } catch (e) {
+        this.log(`Calage sur le rythme impossible : ${(e as Error).message}`);
+      }
+    }
     const label = instruction.trim() ? `Proposition de Claude : ${instruction.trim()}` : 'Proposition de Claude';
     const version = await createVersion(p, label, {
       note: proposal.comment,

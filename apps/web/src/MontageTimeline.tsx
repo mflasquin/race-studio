@@ -17,6 +17,8 @@ interface Props {
   /** Formes d'onde : clé `clip:<id>` ou `music:<fichier>`. */
   peaks: Record<string, Peaks>;
   musicTotal: number;
+  /** Temps et débuts de mesure des musiques, dans le temps du montage. */
+  beats?: { beats: number[]; downbeats: number[] };
   /** Tête de lecture dans le montage (absente si la vidéo n'est pas sur un morceau gardé). */
   position?: number;
   playing: boolean;
@@ -209,6 +211,20 @@ export function MontageTimeline(p: Props) {
                 <span>♪ {m.file.replace(/\.[^.]+$/, '')}</span>
               </div>
             ))}
+            {p.beats && x(p.beats.beats[1]! - p.beats.beats[0]!) >= 4 && (
+              <div className="mt-beats" aria-hidden>
+                {p.beats.beats.map((b) => (
+                  <span key={b} className="mt-beat" style={{ left: x(b) }} />
+                ))}
+              </div>
+            )}
+            {p.beats && (
+              <div className="mt-beats" aria-hidden title="Débuts de mesure de la musique">
+                {p.beats.downbeats.map((b) => (
+                  <span key={b} className="mt-beat bar" style={{ left: x(b) }} />
+                ))}
+              </div>
+            )}
             {segments.map((s, i) =>
               s.duck ? (
                 <div key={s.id} className="mt-duck" style={{ left: x(starts[i]!), width: x(segmentDuration(s)) }} title="Musique baissée pendant ce morceau" />

@@ -1,6 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   adjustToDuration,
+  montageBeats,
+  snapCutsToBeats,
+  type BeatGrid,
+  type MusicBeats,
   buildTrack,
   clipTimeToUtc,
   cropAxis,
@@ -143,6 +147,22 @@ export function Editor({ view, onClose, onReload, onStale }: Props) {
     return { list: list.map((m, i) => ({ ...m, start: plan.starts[i]! })), total: plan.total };
   }, [project.musics, view.audio]);
   const setMusics = (next: ProjectMusic[]) => setProject((p) => ({ ...p, musics: next }));
+
+  // Rythme des musiques (temps et débuts de mesure), calculé par le serveur, placé dans le montage.
+  const [musicBeats, setMusicBeats] = useState<Record<string, MusicBeats>>({});
+  const beatFiles = musics.list.map((m) => m.file).join('|');
+  useEffect(() => {
+    if (!beatFiles) return;
+    let alive = true;
+    api
+      .beats()
+      .then((r) => alive && setMusicBeats(r.beats))
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, [beatFiles]);
+  const beatGrid = useMemo(() => montageBeats(musics.list.map((m) => ({ ...m, beats: musicBeats[m.file] }))), [musics.list, musicBeats]);
   const mix = resolveMix(project.mix);
   const setMix = (patch: Partial<MixSettings>) => setProject((p) => ({ ...p, mix: { ...resolveMix(p.mix), ...patch } }));
 
@@ -571,6 +591,21 @@ export function Editor({ view, onClose, onReload, onStale }: Props) {
     goTo(clipIds.indexOf(s.clip), edge === 'end' ? s.end - 0.05 : s.start, false);
   }
 
+  function snapToBeats(mode: BeatGrid): string | undefined {
+    if (musics.list.length === 0) return 'Pas de musique.';
+    if (beatGrid.beats.length < 2) return 'Le rythme de la musique est encore en cours d’analyse : réessaie dans un instant.';
+    const r = snapCutsToBeats(segments, beatGrid, Object.fromEntries(clips.map((c) => [c.id, c.duration])), { mode, target: musics.total });
+    if (r.snapped === 0) return 'Aucune coupe n’a pu être déplacée (rushs trop courts).';
+    setSegments(r.segments);
+    const bpm = musics.list.map((m) => musicBeats[m.file]?.bpm).filter(Boolean).join(' / ');
+    return (
+      `${r.snapped} coupe${r.snapped > 1 ? 's' : ''} calée${r.snapped > 1 ? 's' : ''} sur ${mode === 'bar' ? 'les débuts de mesure (ou le temps le plus proche)' : 'les temps'}` +
+      ` (${bpm} BPM), déplacement maxi ${r.maxShift.toFixed(2).replace('.', ',')} s.` +
+      (r.skipped ? ` ${r.skipped} laissée${r.skipped > 1 ? 's' : ''} telle${r.skipped > 1 ? 's' : ''} (rush trop court).` : '') +
+      ' ⌘Z pour annuler.'
+    );
+  }
+
   function adjust(): string | undefined {
     if (musics.list.length === 0) return 'Pas de musique.';
     const r = adjustToDuration(segments, musics.total, Object.fromEntries(clips.map((c) => [c.id, c.duration])));
@@ -832,6 +867,7 @@ export function Editor({ view, onClose, onReload, onStale }: Props) {
           selectedId={selectedId}
           musics={musics.list}
           musicTotal={musics.total}
+          beats={beatGrid}
           peaks={peaks}
           position={montageTime}
           playing={playing}
@@ -884,6 +920,8 @@ export function Editor({ view, onClose, onReload, onStale }: Props) {
                 setProject((p) => ({ ...p, chronoLock: v, segments: v ? sortChronological(p.segments ?? [], clipIds) : p.segments }));
               }}
               onAdjust={adjust}
+              onSnap={snapToBeats}
+              hasBeats={beatGrid.beats.length > 1}
               onMenu={openMenu}
             />
           </section>

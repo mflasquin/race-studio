@@ -16,5 +16,6 @@ export * from './propose.ts';
 export * from './grade.ts';
 export * from './autosync.ts';
 export * from './strava.ts';
+export * from './beats.ts';
 
-export const CORE_VERSION = '0.10.0';
+export const CORE_VERSION = '0.11.0';

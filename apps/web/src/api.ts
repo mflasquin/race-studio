@@ -1,4 +1,4 @@
-import type { Activity, AutoSyncResult, ClipInfo, ExportSettings, FormatId, GradeStats, Project, ProxyState } from '@race-studio/core';
+import type { Activity, AutoSyncResult, MusicBeats, ClipInfo, ExportSettings, FormatId, GradeStats, Project, ProxyState } from '@race-studio/core';
 
 /** Réponse du calage automatique. */
 export interface AutoSyncAnswer {
@@ -115,6 +115,7 @@ export const api = {
   cancelPropose: () => call<{ ok: boolean }>('POST', '/api/propose/cancel'),
   stravaImage: (t: number) => call<{ file: string }>('POST', '/api/strava/image', { t }),
   stravaVideo: (settings: ExportSettings) => call<{ jobs: ExportJob[] }>('POST', '/api/strava/video', { settings }),
+  beats: () => call<{ beats: Record<string, MusicBeats> }>('GET', '/api/beats'),
   autoSync: () => call<AutoSyncAnswer>('POST', '/api/sync/auto'),
   gradeAnalyze: () => call<{ stats: Record<string, GradeStats>; missing: string[] }>('POST', '/api/grade/analyze'),
   activity: () => call<Activity>('GET', '/api/activity'),

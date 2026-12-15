@@ -541,3 +541,8 @@ h2.sub { margin: 16px 0 6px; }
 .strava { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
 .strava p { margin: 0; }
 .strava-video { display: flex; gap: 8px; align-items: center; }
+
+/* --- Rythme de la musique sur la frise du montage --- */
+.mt-beats { position: absolute; inset: 0; pointer-events: none; }
+.mt-beat { position: absolute; top: 0; bottom: 0; width: 1px; background: color-mix(in srgb, var(--text) 18%, transparent); }
+.mt-beat.bar { width: 2px; margin-left: -0.5px; background: color-mix(in srgb, var(--text) 45%, transparent); }

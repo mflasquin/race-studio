@@ -13,6 +13,7 @@ import { browse } from './browse.ts';
 import { Proposer } from './propose.ts';
 import { gradeStats } from './grade.ts';
 import { autoSync } from './autosync.ts';
+import { musicBeats } from './beats.ts';
 import { createVersion, deleteVersion, listVersions, renameVersion, restoreVersion } from './versions.ts';
 import { rejectReason } from './guard.ts';
 
@@ -103,6 +104,9 @@ app.post('/api/grade/analyze', async () => gradeStats(requireProject()));
 
 // --- Calage automatique caméra / montre (orientation enregistrée par la caméra + cadence de la montre) ---
 app.post('/api/sync/auto', async () => autoSync(requireProject()));
+
+// --- Rythme des musiques (temps et débuts de mesure, pour caler les coupes) ---
+app.get('/api/beats', async () => ({ beats: await musicBeats(requireProject()) }));
 
 // --- Proposition d'extraits par Claude (Claude Code lancé sans fenêtre, avec l'abonnement) ---
 

@@ -184,7 +184,7 @@ export function buildProposePrompt(input: PromptInput): string {
     '',
     'Propose la liste des morceaux du montage. Règles :',
     t > 0
-      ? `- Durée totale visée : ${t.toFixed(1)} s (la durée de la musique). Vise à ±10 s près : un morceau « bouche-trou » sera ajusté pour tomber pile.`
+      ? `- Durée totale visée : ${t.toFixed(1)} s (la durée de la musique). Vise à ±10 s près : un morceau « bouche-trou » sera ajusté pour tomber pile, et les changements de plan seront ensuite calés automatiquement sur les temps de la musique (pas besoin de viser au dixième).`
       : '- Pas de musique choisie : vise un montage d\'environ 2 à 3 minutes.',
     input.chronoLock
       ? '- Respecte la chronologie : les morceaux dans l\'ordre des rushs, puis du temps dans le rush.'

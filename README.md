@@ -148,6 +148,7 @@ La frise du haut (**Rushs**) montre tous tes rushs, celle du bas (**Montage**) l
 - **Mélange :** réglé par défaut à 70 % de musique et 30 % de son original. Le son des rushs est égalisé, pour avoir le même niveau partout.
 - **Par morceau :** tu règles le volume du son original, ou tu baisses la musique pour entendre un moment (l'arrivée, un encouragement…).
 - **Bouche-trou :** coche « bouche-trou » sur un morceau calme, puis clique sur **Ajuster à la musique**. Ce morceau s'allonge ou se raccourcit pour que la vidéo finisse pile avec la musique.
+- **Caler sur le rythme :** le logiciel trouve le tempo et les temps de la musique (traits sur la piste musique de la frise). Le bouton **Caler sur le rythme** déplace les bords des morceaux, de moins d'une demi-mesure, pour que chaque changement de plan tombe sur un début de mesure (ou sur chaque temps, au choix). La fin reste pile sur la musique, et `⌘Z` annule. Les propositions de Claude sont calées de la même façon.
 
 #### 6. Faire proposer les extraits par Claude (onglet Montage)
 
@@ -350,6 +351,7 @@ The top timeline (**Rushs**) shows all your clips, the bottom one (**Montage**) 
 - **Mix:** the default is 70% music and 30% original sound. Clip audio is levelled so it sounds the same everywhere.
 - **Per part:** you set the original sound volume, or lower the music to hear a moment (the finish, a cheer…).
 - **Filler:** tick "bouche-trou" (filler) on a calm part, then click **Ajuster à la musique** (Fit to music). That part gets longer or shorter so the video ends exactly with the music.
+- **Snap to the beat:** the app finds the tempo and beats of the music (marks on the music track of the timeline). The **Caler sur le rythme** (snap to the beat) button moves the edges of the parts, by less than half a bar, so each cut lands on the start of a bar (or on every beat, your choice). The end stays exactly on the music, and `⌘Z` undoes it. Claude's suggestions are snapped the same way.
 
 #### 6. Let Claude suggest the clips (Montage tab)
 
