@@ -1,11 +1,13 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { api, type ProjectView } from './api.ts';
+import { FolderBrowser } from './FolderBrowser.tsx';
 
 export function OpenScreen({ onOpened }: { onOpened: (v: ProjectView) => void }) {
   const [folder, setFolder] = useState('');
   const [recent, setRecent] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
+  const [browsing, setBrowsing] = useState(false);
 
   useEffect(() => {
     api
@@ -48,10 +50,24 @@ export function OpenScreen({ onOpened }: { onOpened: (v: ProjectView) => void })
           spellCheck={false}
           autoFocus
         />
-        <button type="submit" disabled={busy || !folder.trim()}>
+        <button type="button" disabled={busy} onClick={() => setBrowsing(true)}>
+          Parcourir…
+        </button>
+        <button type="submit" className="primary" disabled={busy || !folder.trim()}>
           {busy ? 'Ouverture…' : 'Ouvrir'}
         </button>
       </form>
+      {browsing && (
+        <FolderBrowser
+          start={folder.trim() || undefined}
+          onCancel={() => setBrowsing(false)}
+          onChoose={(path) => {
+            setBrowsing(false);
+            setFolder(path);
+            void open(path);
+          }}
+        />
+      )}
       {busy && <p className="muted">Lecture des rushs et du .fit…</p>}
       {error && <p className="error">{error}</p>}
       {recent.length > 0 && (

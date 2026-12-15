@@ -9,6 +9,8 @@ import { registerOverlayFonts, renderCheckFrame } from './render.ts';
 import { SoundStore } from './sound.ts';
 import { ExportQueue, renderCover } from './export.ts';
 import { execFile } from 'node:child_process';
+import { browse } from './browse.ts';
+import { createVersion, deleteVersion, listVersions, renameVersion, restoreVersion } from './versions.ts';
 
 // Petit serveur local : lit les fichiers du projet et lance ffmpeg.
 const PORT = Number(process.env.PORT ?? 4300);
@@ -81,6 +83,33 @@ app.put<{ Body: unknown }>('/api/project', async (req) => {
     throw Object.assign(new Error('Le projet a été modifié ailleurs : rechargement.'), { statusCode: 409 });
   }
   return { project: await saveProject(p, req.body), rev: p.rev };
+});
+
+/** Explorateur de dossiers pour choisir une course. */
+app.get<{ Querystring: { path?: string } }>('/api/browse', async (req) => browse(req.query.path));
+
+// --- Versions du montage ---
+
+app.get('/api/versions', async () => ({ versions: await listVersions(requireProject().folder) }));
+
+app.post<{ Body: { name?: string } }>('/api/versions', async (req) => {
+  const p = requireProject();
+  return { version: await createVersion(p, String(req.body?.name ?? '')) };
+});
+
+app.post<{ Params: { id: string } }>('/api/versions/:id/restore', async (req) => {
+  const p = requireProject();
+  await restoreVersion(p, req.params.id);
+  return projectView(p);
+});
+
+app.put<{ Params: { id: string }; Body: { name?: string } }>('/api/versions/:id', async (req) => ({
+  version: await renameVersion(requireProject().folder, req.params.id, String(req.body?.name ?? '')),
+}));
+
+app.delete<{ Params: { id: string } }>('/api/versions/:id', async (req) => {
+  await deleteVersion(requireProject().folder, req.params.id);
+  return { ok: true };
 });
 
 /** Les points du .fit, pour l'aperçu. */

@@ -38,6 +38,25 @@ export interface ProjectView {
   audio: { file: string; duration: number }[];
 }
 
+export interface VersionInfo {
+  id: string;
+  name: string;
+  savedAt: string;
+  auto?: boolean;
+  segments: number;
+}
+
+export interface BrowseResult {
+  path: string;
+  parent: string | null;
+  home: string;
+  places: { name: string; path: string }[];
+  dirs: { name: string; path: string; project: boolean }[];
+  videos: number;
+  fit: number;
+  project: boolean;
+}
+
 export class HttpError extends Error {
   constructor(
     message: string,
@@ -63,6 +82,12 @@ export const api = {
   current: () => call<ProjectView | null>('GET', '/api/project'),
   open: (folder: string) => call<ProjectView>('POST', '/api/project/open', { folder }),
   save: (project: Project, rev: number) => call<{ project: Project; rev: number }>('PUT', '/api/project', project, { 'x-project-rev': String(rev) }),
+  browse: (path?: string) => call<BrowseResult>('GET', `/api/browse${path ? `?path=${encodeURIComponent(path)}` : ''}`),
+  versions: () => call<{ versions: VersionInfo[] }>('GET', '/api/versions'),
+  addVersion: (name: string) => call<{ version: VersionInfo }>('POST', '/api/versions', { name }),
+  restoreVersion: (id: string) => call<ProjectView>('POST', `/api/versions/${encodeURIComponent(id)}/restore`),
+  renameVersion: (id: string, name: string) => call<{ version: VersionInfo }>('PUT', `/api/versions/${encodeURIComponent(id)}`, { name }),
+  deleteVersion: (id: string) => call<{ ok: boolean }>('DELETE', `/api/versions/${encodeURIComponent(id)}`),
   activity: () => call<Activity>('GET', '/api/activity'),
   proxies: () =>
     call<{ states: Record<string, ProxyState>; thumbs: Record<string, { interval: number; count: number }> }>('GET', '/api/proxies'),

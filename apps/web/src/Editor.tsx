@@ -47,6 +47,7 @@ import { Timeline, type ThumbInfo } from './Timeline.tsx';
 import { MontagePanel } from './MontagePanel.tsx';
 import { MontageTimeline } from './MontageTimeline.tsx';
 import { ExportPanel } from './ExportPanel.tsx';
+import { VersionsPanel } from './VersionsPanel.tsx';
 import { ImagePanel } from './ImagePanel.tsx';
 import type { CSSProperties } from 'react';
 
@@ -197,6 +198,13 @@ export function Editor({ view, onClose, onReload, onStale }: Props) {
     const prev = history.current.pop();
     if (!prev) return flash('Rien à annuler.');
     setProject((p) => ({ ...p, segments: prev }));
+  }
+
+  // Versions du montage (photos du projet), en plus de la sauvegarde automatique.
+  const [versionsOpen, setVersionsOpen] = useState(false);
+  async function flushSave() {
+    const r = await api.save(project, rev.current);
+    rev.current = r.rev;
   }
 
   function flash(msg: string) {
@@ -547,7 +555,13 @@ export function Editor({ view, onClose, onReload, onStale }: Props) {
   // Raccourcis clavier.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if (versionsOpen) return;
       const el = e.target as HTMLElement;
+      if ((e.metaKey || e.ctrlKey) && e.code === 'KeyS') {
+        e.preventDefault();
+        setVersionsOpen(true);
+        return;
+      }
       if ((el instanceof HTMLInputElement && el.type !== 'checkbox') || el instanceof HTMLTextAreaElement) return;
       const mod = e.metaKey || e.ctrlKey;
       if (e.code === 'Space') {
@@ -662,6 +676,9 @@ export function Editor({ view, onClose, onReload, onStale }: Props) {
 
   return (
     <div className="editor">
+      {versionsOpen && (
+        <VersionsPanel flush={flushSave} onRestored={onStale} onClose={() => setVersionsOpen(false)} />
+      )}
       <header className="topbar">
         <strong>{project.name}</strong>
         <span className="muted">{view.folder}</span>
@@ -671,6 +688,9 @@ export function Editor({ view, onClose, onReload, onStale }: Props) {
             Copies d'aperçu : {readyCount}/{clips.length}
           </span>
         )}
+        <button onClick={() => setVersionsOpen(true)} title="Enregistrer ou remettre une version du montage (⌘S)">
+          Versions
+        </button>
         <button onClick={() => void onReload()}>Recharger</button>
         <button onClick={onClose}>Changer de projet</button>
       </header>
