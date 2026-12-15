@@ -24,8 +24,8 @@ L'utilisateur parle français : répondre en français, simplement, sans jargon.
 ## Règles importantes
 
 - Aucune donnée de course dans la repo (vidéos, audio, .fit, exports, copies d'aperçu) : tout passe par `.gitignore`.
-- Seule exception : les captures du README (`docs/captures/`), faites par `scripts/captures.ts` avec les rushs floutés (thème clair).
-- Interface en thème clair par défaut, thème sombre au choix (bouton ☾ / ☀, `apps/web/src/theme.tsx`, gardé dans le navigateur) : couleurs uniquement par les variables CSS de `styles.css`.
+- Seule exception : les captures du README (`docs/captures/`), faites par `scripts/captures.ts` avec les rushs floutés (thème sombre).
+- Interface en thème sombre par défaut, thème clair au choix (bouton ☀ / ☾, `apps/web/src/theme.tsx`, gardé dans le navigateur) : couleurs uniquement par les variables CSS de `styles.css`.
 - Aperçu sur des copies 720p H.264 ; l'export repart toujours des originaux.
 - Sortie ffmpeg : toujours un `-r` explicite (ex. `-r 60000/1001`), sinon le débit double.
 - Widgets dessinés sur Canvas par `core/draw.ts`, le même code dans le navigateur et sur le serveur (`@napi-rs/canvas`, police Barlow Condensed des deux côtés). Ne jamais dessiner un widget ailleurs.

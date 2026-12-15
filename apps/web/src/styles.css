@@ -28,7 +28,7 @@
   background: var(--bg);
 }
 
-/* Thème clair, celui par défaut (bouton ☾ / ☀ en haut à droite pour passer en sombre). La vidéo et les widgets ne changent pas. */
+/* Thème clair, au choix (bouton ☀ / ☾ en haut à droite ; le sombre est celui par défaut). La vidéo et les widgets ne changent pas. */
 :root[data-theme='light'] {
   --bg: #f3f4f6;
   --panel: #ffffff;

@@ -1,12 +1,12 @@
 import { useState } from 'react';
 
-// Thème de l'interface : clair par défaut, sombre au choix (gardé dans le navigateur).
+// Thème de l'interface : sombre par défaut, clair au choix (gardé dans le navigateur).
 
 export type Theme = 'light' | 'dark';
 const KEY = 'race-studio:theme';
 
 export function savedTheme(): Theme {
-  return localStorage.getItem(KEY) === 'dark' ? 'dark' : 'light';
+  return localStorage.getItem(KEY) === 'light' ? 'light' : 'dark';
 }
 
 export function applyTheme(t: Theme): void {

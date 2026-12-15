@@ -96,7 +96,7 @@ Tes fichiers d'origine ne sont jamais modifiés.
 
 #### 2. Ouvrir le projet
 
-Sur l'écran d'accueil, clique sur **Parcourir…** pour choisir le dossier de la course (ou colle son chemin), puis sur **Ouvrir**. Les projets récents sont listés en dessous. Le bouton ☾ en haut à droite passe l'interface en thème sombre (☀ pour revenir au clair).
+Sur l'écran d'accueil, clique sur **Parcourir…** pour choisir le dossier de la course (ou colle son chemin), puis sur **Ouvrir**. Les projets récents sont listés en dessous. Le bouton ☀ en haut à droite passe l'interface en thème clair (☾ pour revenir au sombre).
 
 <img src="docs/captures/accueil.jpg" alt="Écran d'accueil" width="560">
 
@@ -295,7 +295,7 @@ Your original files are never modified.
 
 #### 2. Open the project
 
-On the start screen, click **Parcourir…** (Browse) to pick the race folder (or paste its path), then **Ouvrir** (Open). Recent projects are listed below. The ☾ button at the top right switches the interface to a dark theme (☀ to go back to light).
+On the start screen, click **Parcourir…** (Browse) to pick the race folder (or paste its path), then **Ouvrir** (Open). Recent projects are listed below. The ☀ button at the top right switches the interface to a light theme (☾ to go back to dark).
 
 <img src="docs/captures/accueil.jpg" alt="Start screen" width="560">
 

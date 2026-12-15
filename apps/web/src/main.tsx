@@ -7,7 +7,7 @@ import '@fontsource/barlow-condensed/700.css';
 import './styles.css';
 import { applyTheme, savedTheme } from './theme.tsx';
 
-// Thème posé avant le premier affichage (pas de flash sombre).
+// Thème posé avant le premier affichage (pas de flash au chargement).
 applyTheme(savedTheme());
 
 createRoot(document.getElementById('root')!).render(

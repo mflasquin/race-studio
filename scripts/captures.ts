@@ -1,5 +1,5 @@
 // Captures d'écran de l'interface pour le README : Chrome sans fenêtre, piloté par le protocole DevTools.
-// Les rushs (vidéo et vignettes) sont floutés (aucune image de course lisible dans le dépôt). Thème clair (celui par défaut).
+// Les rushs (vidéo et vignettes) sont floutés (aucune image de course lisible dans le dépôt). Thème sombre (celui par défaut).
 // Usage : `npm run dev` avec un projet ouvert, puis `node scripts/captures.ts` (Mac, Google Chrome installé).
 // Le script ne fait que regarder : il ne modifie pas le projet (déplacements au clavier, pas de clic sur les frises).
 import { spawn } from 'node:child_process';
