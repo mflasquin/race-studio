@@ -139,6 +139,7 @@ export function VersionsPanel({
                     {when(v.savedAt)} · {v.segments} morceau{v.segments > 1 ? 'x' : ''}
                     {v.auto && ' · faite automatiquement'}
                   </span>
+                  {v.note && <span className="version-note small">{v.note}</span>}
                 </div>
               )}
               {confirm?.id === v.id ? (

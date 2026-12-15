@@ -43,7 +43,22 @@ export interface VersionInfo {
   name: string;
   savedAt: string;
   auto?: boolean;
+  note?: string;
   segments: number;
+}
+
+export interface ProposeJob {
+  status: 'running' | 'done' | 'error' | 'cancelled';
+  phase: string;
+  startedAt: number;
+  finishedAt?: number;
+  instruction?: string;
+  comment?: string;
+  warnings?: string[];
+  segments?: number;
+  duration?: number;
+  versionId?: string;
+  error?: string;
 }
 
 export interface BrowseResult {
@@ -88,6 +103,9 @@ export const api = {
   restoreVersion: (id: string) => call<ProjectView>('POST', `/api/versions/${encodeURIComponent(id)}/restore`),
   renameVersion: (id: string, name: string) => call<{ version: VersionInfo }>('PUT', `/api/versions/${encodeURIComponent(id)}`, { name }),
   deleteVersion: (id: string) => call<{ ok: boolean }>('DELETE', `/api/versions/${encodeURIComponent(id)}`),
+  propose: () => call<{ job: ProposeJob | null }>('GET', '/api/propose'),
+  startPropose: (instruction: string, model: string) => call<{ job: ProposeJob }>('POST', '/api/propose', { instruction, model }),
+  cancelPropose: () => call<{ ok: boolean }>('POST', '/api/propose/cancel'),
   activity: () => call<Activity>('GET', '/api/activity'),
   proxies: () =>
     call<{ states: Record<string, ProxyState>; thumbs: Record<string, { interval: number; count: number }> }>('GET', '/api/proxies'),

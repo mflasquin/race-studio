@@ -10,6 +10,7 @@ import { SoundStore } from './sound.ts';
 import { ExportQueue, renderCover } from './export.ts';
 import { execFile } from 'node:child_process';
 import { browse } from './browse.ts';
+import { Proposer } from './propose.ts';
 import { createVersion, deleteVersion, listVersions, renameVersion, restoreVersion } from './versions.ts';
 
 // Petit serveur local : lit les fichiers du projet et lance ffmpeg.
@@ -23,6 +24,7 @@ let current: OpenProject | undefined;
 let proxies: ProxyQueue | undefined;
 let sound: SoundStore | undefined;
 const exportsQueue = new ExportQueue(() => current, (msg) => app.log.info(msg));
+const proposer = new Proposer(() => current, (msg) => app.log.info(msg));
 
 function requireProject(): OpenProject {
   if (!current) throw Object.assign(new Error('Aucun projet ouvert.'), { statusCode: 409 });
@@ -61,6 +63,7 @@ async function open(folder: string): Promise<OpenProject> {
     proxies = new ProxyQueue(opened.folder, (msg) => app.log.info(msg));
     sound = new SoundStore(opened.folder);
   }
+  if (current?.folder !== opened.folder) proposer.reset();
   current = opened;
   await proxies.ensure(opened.clips);
   return opened;
@@ -83,6 +86,21 @@ app.put<{ Body: unknown }>('/api/project', async (req) => {
     throw Object.assign(new Error('Le projet a été modifié ailleurs : rechargement.'), { statusCode: 409 });
   }
   return { project: await saveProject(p, req.body), rev: p.rev };
+});
+
+// --- Proposition d'extraits par Claude (Claude Code lancé sans fenêtre, avec l'abonnement) ---
+
+app.get('/api/propose', async () => ({ job: proposer.status() }));
+
+app.post<{ Body: { instruction?: string; model?: string } }>('/api/propose', async (req) => {
+  requireProject();
+  const model = ['opus', 'sonnet', 'haiku'].includes(String(req.body?.model)) ? String(req.body?.model) : 'opus';
+  return { job: proposer.start(String(req.body?.instruction ?? '').slice(0, 500), model) };
+});
+
+app.post('/api/propose/cancel', async () => {
+  proposer.cancel();
+  return { ok: true };
 });
 
 /** Explorateur de dossiers pour choisir une course. */
@@ -233,6 +251,7 @@ app.setErrorHandler((err: Error & { statusCode?: number }, _req, reply) => {
 for (const sig of ['SIGINT', 'SIGTERM'] as const) {
   process.on(sig, () => {
     killRunningFfmpeg();
+    proposer.cancel();
     process.exit(0);
   });
 }

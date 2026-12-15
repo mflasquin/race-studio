@@ -48,6 +48,7 @@ import { MontagePanel } from './MontagePanel.tsx';
 import { MontageTimeline } from './MontageTimeline.tsx';
 import { ExportPanel } from './ExportPanel.tsx';
 import { VersionsPanel } from './VersionsPanel.tsx';
+import { ProposePanel } from './ProposePanel.tsx';
 import { ImagePanel } from './ImagePanel.tsx';
 import type { CSSProperties } from 'react';
 
@@ -827,6 +828,12 @@ export function Editor({ view, onClose, onReload, onStale }: Props) {
 
         {tab === 'montage' && (
           <section className="panel">
+            <ProposePanel
+              ready={readyCount === clips.length}
+              flush={flushSave}
+              onApplied={onStale}
+              onOpenVersions={() => setVersionsOpen(true)}
+            />
             <MontagePanel
               segments={segments}
               clips={clips}

@@ -14,6 +14,8 @@ export interface VersionInfo {
   savedAt: string;
   /** Version faite par le logiciel (avant une restauration). */
   auto?: boolean;
+  /** Explication jointe (ex. le commentaire de Claude sur sa proposition). */
+  note?: string;
   segments: number;
 }
 
@@ -21,6 +23,7 @@ interface VersionFile {
   name: string;
   savedAt: string;
   auto?: boolean;
+  note?: string;
   project: Project;
 }
 
@@ -39,7 +42,7 @@ function newId(folder: string, d: Date): string {
 }
 
 function info(id: string, v: VersionFile): VersionInfo {
-  return { id, name: v.name, savedAt: v.savedAt, auto: v.auto, segments: v.project.segments?.length ?? 0 };
+  return { id, name: v.name, savedAt: v.savedAt, auto: v.auto, note: v.note, segments: v.project.segments?.length ?? 0 };
 }
 
 async function readVersion(folder: string, id: string): Promise<VersionFile> {
@@ -68,12 +71,17 @@ export async function listVersions(folder: string): Promise<VersionInfo[]> {
   return list.sort((a, b) => b.savedAt.localeCompare(a.savedAt) || b.id.localeCompare(a.id));
 }
 
-/** Photo du projet tel qu'il est enregistré maintenant. */
-export async function createVersion(p: OpenProject, name: string, auto = false): Promise<VersionInfo> {
+/** Photo du projet tel qu'il est enregistré maintenant (ou du projet donné). */
+export async function createVersion(
+  p: OpenProject,
+  name: string,
+  opts: { auto?: boolean; note?: string; project?: Project } = {},
+): Promise<VersionInfo> {
+  const { auto = false, note, project = p.project } = opts;
   const now = new Date();
   const id = newId(p.folder, now);
   const label = name.trim().slice(0, 80) || `Version du ${now.toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short' })}`;
-  const v: VersionFile = { name: label, savedAt: now.toISOString(), ...(auto ? { auto } : {}), project: p.project };
+  const v: VersionFile = { name: label, savedAt: now.toISOString(), ...(auto ? { auto } : {}), ...(note ? { note } : {}), project };
   await mkdir(versionsDir(p.folder), { recursive: true });
   const path = join(versionsDir(p.folder), `${id}.json`);
   await writeFile(`${path}.part`, JSON.stringify(v, null, 2) + '\n');
@@ -84,7 +92,7 @@ export async function createVersion(p: OpenProject, name: string, auto = false):
 /** Remet une version : le montage actuel est d'abord gardé comme version automatique. */
 export async function restoreVersion(p: OpenProject, id: string): Promise<void> {
   const v = await readVersion(p.folder, id);
-  await createVersion(p, `Avant de remettre « ${v.name} »`, true);
+  await createVersion(p, `Avant de remettre « ${v.name} »`, { auto: true });
   await saveProject(p, v.project);
 }
 
