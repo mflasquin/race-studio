@@ -201,7 +201,7 @@ npm test
 - `apps/server` : serveur Node (Fastify) qui lit les fichiers et lance ffmpeg et Claude Code.
 - `packages/core` : code commun à l'aperçu et à l'export : lecture du .fit, widgets, son, image, propositions.
 
-Les règles du projet sont dans [CLAUDE.md](CLAUDE.md), la feuille de route dans [docs/PLAN.md](docs/PLAN.md). Les vidéos, la musique, les fichiers `.fit` et les exports ne sont jamais enregistrés dans le dépôt.
+Les règles du projet sont dans [CLAUDE.md](CLAUDE.md). Les vidéos, la musique, les fichiers `.fit` et les exports ne sont jamais enregistrés dans le dépôt.
 
 ---
 
@@ -400,4 +400,4 @@ npm test
 - `apps/server`: Node server (Fastify) that reads files and runs ffmpeg and Claude Code.
 - `packages/core`: code shared by the preview and the export: .fit parsing, widgets, sound, picture, suggestions.
 
-Project rules are in [CLAUDE.md](CLAUDE.md) (French), the roadmap in [docs/PLAN.md](docs/PLAN.md). Videos, music, `.fit` files and exports are never stored in the repository.
+Project rules are in [CLAUDE.md](CLAUDE.md) (French). Videos, music, `.fit` files and exports are never stored in the repository.

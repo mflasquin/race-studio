@@ -2,7 +2,7 @@
 
 Logiciel perso pour monter des vidéos de course avec les données de la montre (Garmin .fit) : overlay de widgets, découpe des extraits, mix musique + son original, export multi-formats, aide de Claude pour caler les extraits.
 
-Contexte complet et décisions : `docs/REPRISE.md`. Feuille de route : `docs/PLAN.md`.
+Contexte complet et décisions : `docs/REPRISE.md`. Feuille de route : `docs/PLAN.md`. Ces deux fichiers restent en local (ignorés par git, retirés de l'historique GitHub) : ne jamais les commiter.
 L'utilisateur parle français : répondre en français, simplement, sans jargon.
 
 ## Commandes

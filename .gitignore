@@ -52,3 +52,7 @@ cache/
 # Données de test locales et IDE
 example/
 .idea/
+
+# Notes de travail gardées en local (jamais sur GitHub)
+docs/PLAN.md
+docs/REPRISE.md
